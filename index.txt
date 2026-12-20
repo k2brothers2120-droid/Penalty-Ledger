@@ -1,0 +1,1804 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Penalty Ledger</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+/* 色と文字は Apple のダークモードの標準色と、筋トレメモ・Growth Tracker と同じものにそろえる */
+:root {
+  color-scheme: dark;
+  --bg: #000000;
+  --cell: #1C1C1E;
+  --cell-2: #2C2C2E;
+  --cell-press: #3A3A3C;
+  --sep: rgba(84, 84, 88, 0.6);
+  --label: #FFFFFF;
+  --label-2: rgba(235, 235, 245, 0.62); /* 背景に対し 4.5:1 以上 */
+  --label-3: rgba(235, 235, 245, 0.32); /* プレースホルダー専用 */
+  --accent: #FF9230;
+  --accent-press: #D9741C;
+  --red: #FF4245;
+  --green: #30D158;
+  --miss: #FF9F94;                      /* 未達の文字（強すぎない赤） */
+  --miss-bg: rgba(255, 105, 97, 0.18);
+  --radius: 12px;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { font-size: 17px; font: -apple-system-body; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--label); }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  font-size: 1rem; line-height: 1.3; letter-spacing: 0;
+  min-height: 100vh;
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  -webkit-text-size-adjust: 100%;
+}
+body.sheet-open { overflow: hidden; }
+body.login { padding-bottom: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.num { font-variant-numeric: tabular-nums; }
+.statusbar-cover { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 30; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ===== 画面タイトル ===== */
+.nav-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top) + 14px) 16px 6px; max-width: 600px; margin: 0 auto; }
+.nav-title .kicker { font-size: 0.82rem; color: var(--label-2); font-weight: 500; margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.nav-title h1 { margin: 0; font-size: 2rem; font-weight: 700; letter-spacing: 0.01em; line-height: 1.2; }
+.avatar-btn { border: none; background: transparent; padding: 0; width: 44px; height: 44px; border-radius: 22px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.avatar-btn:active { opacity: 0.6; }
+.icon-btn { width: 44px; height: 44px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--accent); border-radius: 22px; padding: 0; }
+.icon-btn:active { background: var(--cell-2); }
+.icon-btn svg { width: 24px; height: 24px; }
+.page { max-width: 600px; margin: 0 auto; padding: 4px 16px 28px; }
+.preview-pill { display: block; max-width: 600px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 8px) 16px 0; font-size: 0.765rem; color: var(--label-2); }
+.preview-pill + .nav-title { padding-top: 6px; }
+
+/* ===== アバター（メンバーごとの色） ===== */
+.av { --a: #8E8E93; --b: #636366; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(140deg, var(--a), var(--b)); color: #fff; font-weight: 700; font-size: 0.94rem; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.22); text-shadow: 0 1px 1px rgba(0,0,0,0.18); }
+.av.sm { width: 24px; height: 24px; font-size: 0.7rem; }
+.av.md { width: 34px; height: 34px; font-size: 0.88rem; }
+.av.lg { width: 56px; height: 56px; font-size: 1.4rem; }
+.av.xl { width: 72px; height: 72px; font-size: 1.8rem; }
+.av-stack { display: inline-flex; }
+.av-stack .av { box-shadow: 0 0 0 2px var(--cell); }
+.av-stack .av + .av { margin-left: -6px; }
+
+/* ===== グループ化リスト ===== */
+.section { margin-top: 24px; }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 0 16px 7px; font-size: 0.765rem; color: var(--label-2); }
+.section-head .strong { color: var(--label); font-size: 1.06rem; font-weight: 700; }
+.section-foot { padding: 7px 16px 0; font-size: 0.765rem; color: var(--label-2); line-height: 1.5; }
+.group { background: var(--cell); border-radius: var(--radius); overflow: hidden; }
+.group > * { position: relative; }
+.group > * + *::before { content: ''; position: absolute; top: 0; left: 60px; right: 0; height: 0.5px; background: var(--sep); pointer-events: none; }
+.group.plain > * + *::before { left: 16px; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 10px 16px; }
+.row-label { flex: 1; min-width: 0; }
+.row-value { color: var(--label-2); text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.row-sub { display: block; font-size: 0.82rem; color: var(--label-2); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.row.tappable { width: 100%; border: none; background: transparent; text-align: left; color: var(--label); }
+.row.tappable:active, .row-btn:active { background: var(--cell-press); }
+.row-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 10px 16px; border: none; background: transparent; color: var(--accent); text-align: left; }
+.row-btn.danger { color: var(--red); }
+.row-btn.center { justify-content: center; }
+.chev { color: var(--label-3); width: 8px; flex-shrink: 0; }
+.plus-mark { width: 30px; height: 30px; flex-shrink: 0; margin-left: 1px; }
+
+/* 項目アイコン（このアプリ用に描いた塗りの絵） */
+.tile { width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.18); }
+.tile svg { width: 21px; height: 21px; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.18)); }
+.tile.habit { background: linear-gradient(140deg, #FF6A3D, #FF9F0A); }
+.tile.outcome { background: linear-gradient(140deg, #BF5AF2, #8A5CF6); }
+.tile.coin { background: linear-gradient(140deg, #30D158, #25B8A0); }
+.tile.adj { background: linear-gradient(140deg, #8E8E93, #636366); }
+.tile.cal { background: linear-gradient(140deg, #0A84FF, #3FA9FF); }
+.tile.big { width: 44px; height: 44px; border-radius: 12px; }
+.tile.big svg { width: 28px; height: 28px; }
+
+/* ===== ボタン ===== */
+.btn-plain { border: none; background: transparent; color: var(--accent); min-height: 44px; padding: 0 4px; font-size: 1rem; }
+.btn-plain.danger { color: var(--red); }
+.btn-plain:active { opacity: 0.5; }
+.btn-plain:disabled { color: var(--label-3); }
+.btn-big { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 50px; border: none; border-radius: 12px; background: var(--accent); color: #000; font-weight: 700; font-size: 1.06rem; }
+.btn-big:active { background: var(--accent-press); }
+.btn-big:disabled { opacity: 0.5; }
+.btn-big.tinted { background: var(--cell-2); color: var(--accent); }
+.btn-big.tinted:active { background: var(--cell-press); }
+.btn-big.danger { background: var(--red); color: #fff; }
+.btn-big svg { width: 22px; height: 22px; }
+.btn-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* ===== 入力 ===== */
+.field { width: 100%; min-width: 0; border: none; border-radius: 10px; background: var(--cell-2); color: var(--label); font-size: 1.06rem; padding: 12px 14px; min-height: 48px; outline: none; -webkit-appearance: none; appearance: none; }
+.field::placeholder { color: var(--label-3); }
+.field:focus { box-shadow: 0 0 0 2px var(--accent); }
+.field.big-num { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; min-height: 60px; }
+.field-label { display: block; font-size: 0.82rem; color: var(--label-2); margin: 18px 4px 7px; }
+.quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.quick button { min-height: 40px; border: none; border-radius: 10px; background: var(--cell-2); color: var(--label); font-size: 0.94rem; font-variant-numeric: tabular-nums; }
+.quick button:active { background: var(--cell-press); }
+.form-err { color: var(--miss); font-size: 0.88rem; min-height: 1.3em; margin: 10px 4px 0; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: rgba(118, 118, 128, 0.24); border-radius: 9px; padding: 2px; }
+.seg button { min-height: 34px; border: none; background: transparent; color: var(--label); border-radius: 7px; font-size: 0.88rem; font-weight: 500; }
+.seg button.on { background: #636366; font-weight: 600; box-shadow: 0 2px 6px rgba(0,0,0,0.25); }
+
+/* ===== ホーム：週の切り替え ===== */
+.week-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.week-bar .seg { flex: 1; }
+.week-pill { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; background: rgba(255,146,48,0.14); color: var(--label); font-size: 0.88rem; }
+.week-pill b { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.notice { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--cell); box-shadow: inset 0 0 0 0.5px rgba(255,146,48,0.45); }
+.notice .txt { flex: 1; min-width: 0; font-size: 0.88rem; line-height: 1.45; }
+.notice .txt b { font-weight: 600; }
+.notice button { flex-shrink: 0; border: none; border-radius: 16px; background: var(--accent); color: #000; font-weight: 600; font-size: 0.88rem; min-height: 34px; padding: 0 14px; }
+
+/* ===== 今週のリング ===== */
+.hero { display: flex; gap: 18px; align-items: center; margin-top: 14px; padding: 18px; border-radius: 18px; background: radial-gradient(130% 150% at 0% 0%, rgba(255,146,48,0.20), rgba(255,146,48,0) 55%), radial-gradient(120% 140% at 100% 100%, rgba(94,92,230,0.18), rgba(94,92,230,0) 55%), #1C1C1E; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.08); }
+.ring-wrap { position: relative; width: 124px; height: 124px; flex-shrink: 0; }
+.ring-wrap.sm { width: 54px; height: 54px; }
+.ring { width: 100%; height: 100%; display: block; }
+.ring circle.prog { transition: stroke-dashoffset 0.6s cubic-bezier(.2,.8,.2,1); }
+.ring-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; pointer-events: none; }
+.ring-num { font-size: 2.2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -0.02em; }
+.ring-num small { font-size: 1rem; color: var(--label-2); font-weight: 700; }
+.ring-den { font-size: 0.765rem; color: var(--label-2); margin-top: 4px; }
+.ring-wrap.sm .ring-num { font-size: 0.94rem; font-weight: 700; }
+.ring-wrap.pop .ring { animation: ring-pop 0.5s cubic-bezier(.2,.8,.2,1); }
+@keyframes ring-pop { 0% { transform: scale(1); } 35% { transform: scale(1.08); } 100% { transform: scale(1); } }
+.ring-wrap.all .ring { filter: drop-shadow(0 0 12px rgba(255,146,48,0.55)); }
+.hero-side { flex: 1; min-width: 0; }
+.hero-kicker { font-size: 0.765rem; color: var(--label-2); }
+.hero-msg { font-weight: 700; font-size: 1.06rem; margin-top: 3px; line-height: 1.35; }
+.hero-streak { margin-top: 10px; display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--label-2); flex-wrap: wrap; }
+.hero-streak b { font-size: 1.45rem; color: var(--label); font-variant-numeric: tabular-nums; font-weight: 800; }
+.hero-streak svg { width: 20px; height: 20px; }
+.hero-cheer { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--label-2); }
+@media (max-width: 350px) { .ring-wrap { width: 100px; height: 100px; } .ring-num { font-size: 1.8rem; } .hero { gap: 12px; padding: 14px; } }
+
+/* ===== 目標の行（1タップで記録） ===== */
+.goal { padding: 12px 12px 12px 16px; }
+.goal-top { display: flex; align-items: center; gap: 12px; }
+.goal-main { flex: 1; min-width: 0; }
+.goal-title { font-size: 1rem; font-weight: 600; line-height: 1.35; word-break: break-word; }
+.goal-sub { font-size: 0.82rem; color: var(--label-2); margin-top: 2px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.goal-sub .ok { color: var(--green); font-weight: 600; }
+.goal-sub .miss { color: var(--miss); font-weight: 600; }
+.goal-sub svg { width: 15px; height: 15px; }
+.more { width: 40px; height: 40px; flex-shrink: 0; border: none; background: transparent; color: var(--label-2); border-radius: 20px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.more:active { background: var(--cell-2); }
+.more svg { width: 22px; height: 22px; }
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 0 44px; }
+.ch { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border: none; border-radius: 20px; background: var(--cell-2); color: var(--label); font-size: 0.94rem; font-weight: 600; transition: background 0.15s, color 0.15s, transform 0.1s; }
+.ch svg { width: 18px; height: 18px; }
+.ch:active { transform: scale(0.97); }
+.ch.ok.on { background: var(--green); color: #00210A; }
+.ch.miss.on { background: var(--miss-bg); color: var(--miss); box-shadow: inset 0 0 0 1px rgba(255,159,148,0.45); }
+.ch.dim { color: var(--label-2); }
+.out-btn { flex-shrink: 0; border: none; border-radius: 16px; background: var(--cell-2); color: var(--accent); font-weight: 600; font-size: 0.88rem; min-height: 34px; padding: 0 14px; }
+.out-btn:active { background: var(--cell-press); }
+.by { font-size: 0.765rem; color: var(--label-2); }
+/* 週◯回の目標：曜日ごとに1回ずつ記録 */
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 10px 0 0 44px; }
+.day { position: relative; height: 40px; border: none; border-radius: 20px; background: var(--cell-2); color: var(--label-2); font-size: 0.82rem; font-weight: 600; padding: 0; display: inline-flex; align-items: center; justify-content: center; transition: background 0.15s, transform 0.1s; }
+.day svg { width: 17px; height: 17px; }
+.day.on { background: linear-gradient(140deg, #FF6A3D, #FF9F0A); color: #fff; }
+.day.today { box-shadow: inset 0 0 0 1.5px var(--label); }
+.day:disabled { opacity: 0.3; }
+.day:active:not(:disabled) { transform: scale(0.94); }
+.cnt-bar { display: flex; gap: 4px; margin: 10px 0 0 44px; }
+.cnt-bar i { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.1); }
+.cnt-bar i.on { background: linear-gradient(90deg, #FF6A3D, #FF9F0A); }
+.cnt-bar.done i.on { background: var(--green); }
+.cnt-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0 44px; font-size: 0.82rem; color: var(--label-2); }
+.cnt-foot button { flex-shrink: 0; border: none; border-radius: 16px; background: var(--miss-bg); color: var(--miss); font-weight: 600; font-size: 0.88rem; min-height: 34px; padding: 0 14px; }
+.sheet-body .day { background: #3A3A3C; }
+.sheet-body .day.on { background: linear-gradient(140deg, #FF6A3D, #FF9F0A); }
+.mode-note { font-size: 0.82rem; color: var(--label-2); line-height: 1.5; margin: 8px 4px 0; }
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--cell-2); }
+.stepper .v { font-size: 1.06rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stepper .btns { display: flex; gap: 6px; }
+.stepper button { width: 44px; height: 36px; border: none; border-radius: 9px; background: #3A3A3C; color: var(--label); font-size: 1.3rem; font-weight: 600; line-height: 1; }
+.stepper button:disabled { opacity: 0.35; }
+.hidden { display: none !important; }
+
+/* ===== これまでの20週 ===== */
+.weeks-card { padding: 14px 16px 12px; }
+.wgrid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; margin-top: 10px; }
+.wgrid button { aspect-ratio: 1 / 1; border: none; padding: 0; border-radius: 6px; background: rgba(255,255,255,0.07); }
+.wgrid button.cur { box-shadow: 0 0 0 1.5px #fff inset; }
+.wgrid button.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+.l1 { background: rgba(255,146,48,0.30) !important; } .l2 { background: rgba(255,146,48,0.55) !important; } .l3 { background: rgba(255,146,48,0.80) !important; } .l4 { background: linear-gradient(140deg, #FF6A3D, #FF9F0A) !important; }
+.l0r { background: rgba(255,255,255,0.13) !important; }
+.wlegend { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 0.765rem; color: var(--label-2); }
+.wlegend .keys { display: flex; align-items: center; gap: 4px; }
+.wlegend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; background: rgba(255,255,255,0.07); }
+.big-stat { display: flex; align-items: baseline; gap: 4px; }
+.big-stat b { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.big-stat span { color: var(--label-2); font-size: 0.88rem; }
+
+/* ===== 残高の小さなカード ===== */
+.bal-mini { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border: none; border-radius: var(--radius); background: var(--cell); color: var(--label); text-align: left; }
+.bal-mini:active { background: var(--cell-press); }
+.bal-mini .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ===== みんな ===== */
+.team { display: flex; align-items: center; gap: 16px; margin-top: 14px; padding: 16px 18px; border-radius: 18px; background: radial-gradient(120% 150% at 100% 0%, rgba(48,209,88,0.16), rgba(48,209,88,0) 55%), radial-gradient(120% 140% at 0% 100%, rgba(255,146,48,0.16), rgba(255,146,48,0) 55%), #1C1C1E; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.08); }
+.team .ring-wrap { width: 84px; height: 84px; }
+.team .ring-num { font-size: 1.5rem; }
+.mcard { margin-top: 12px; border-radius: 16px; background: var(--cell); overflow: hidden; }
+.mhead { display: flex; align-items: center; gap: 12px; padding: 14px 16px 6px; }
+.mname { flex: 1; min-width: 0; font-weight: 700; font-size: 1.06rem; }
+.mname small { font-weight: 500; color: var(--label-2); font-size: 0.82rem; margin-left: 4px; }
+.mbal { font-size: 0.765rem; color: var(--label-2); font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.mgoals { padding: 4px 16px 10px; }
+.mgoal { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: 0.94rem; }
+.mgoal .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.08); color: var(--label-3); }
+.dot svg { width: 14px; height: 14px; }
+.dot.ok { background: var(--green); color: #00210A; }
+.dot.miss { background: var(--miss-bg); color: var(--miss); }
+.dot.wait { background: rgba(191,90,242,0.18); color: #D9A3FF; }
+.mstate { font-size: 0.82rem; color: var(--label-2); flex-shrink: 0; }
+.mstate.ok { color: var(--green); } .mstate.miss { color: var(--miss); }
+.mfoot { display: flex; align-items: center; gap: 8px; padding: 8px 10px 10px 16px; border-top: 0.5px solid var(--sep); }
+.mfoot .cheers { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--label-2); }
+.cheer-btn { display: inline-flex; align-items: center; gap: 6px; border: none; border-radius: 18px; min-height: 36px; padding: 0 14px; background: var(--cell-2); color: var(--label); font-weight: 600; font-size: 0.88rem; }
+.cheer-btn svg { width: 18px; height: 18px; color: #FFD60A; }
+.cheer-btn.on { background: rgba(255,214,10,0.18); color: #FFD60A; }
+.cheer-btn:active { transform: scale(0.96); }
+.link-btn { border: none; background: transparent; color: var(--accent); font-size: 0.88rem; font-weight: 600; min-height: 36px; padding: 0 6px; display: inline-flex; align-items: center; gap: 4px; }
+.link-btn .chev { color: var(--accent); width: 7px; }
+
+/* ===== 代わりに入力するときの帯 ===== */
+.proxy { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; border-radius: 12px; font-size: 0.82rem; line-height: 1.45; color: var(--label); }
+.proxy b { font-weight: 700; }
+
+/* ===== ポイント ===== */
+.pick-member { display: flex; gap: 10px; overflow-x: auto; padding: 10px 16px 4px; margin: 0 -16px; scrollbar-width: none; }
+.pick-member::-webkit-scrollbar { display: none; }
+.pm { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 66px; border: none; background: transparent; color: var(--label-2); font-size: 0.765rem; padding: 4px 0; }
+.pm .av { opacity: 0.55; }
+.pm.on { color: var(--label); font-weight: 600; }
+.pm.on .av { opacity: 1; box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 4.5px var(--accent); }
+.bal-card { margin-top: 14px; padding: 18px; border-radius: 18px; background: radial-gradient(130% 150% at 0% 0%, rgba(48,209,88,0.16), rgba(48,209,88,0) 55%), #1C1C1E; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.08); }
+.bal-card .lbl { font-size: 0.82rem; color: var(--label-2); }
+.bal-card .val { font-size: 2.4rem; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.bal-card .val small { font-size: 1.1rem; color: var(--label-2); font-weight: 700; margin-left: 3px; }
+.bal-card .zero { color: var(--green); }
+.bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.1); margin-top: 14px; overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #30D158, #25B8A0); }
+.bar-cap { display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.765rem; color: var(--label-2); font-variant-numeric: tabular-nums; }
+.bal-break { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.bal-break div { background: rgba(255,255,255,0.06); border-radius: 10px; padding: 8px 10px; }
+.bal-break span { display: block; font-size: 0.7rem; color: var(--label-2); }
+.bal-break b { display: block; font-size: 0.94rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
+.amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amt.minus { color: var(--green); }
+.amt.plus { color: var(--miss); }
+
+/* ===== 期間 ===== */
+.period-card { margin-top: 14px; padding: 18px; border-radius: 18px; background: radial-gradient(130% 150% at 100% 0%, rgba(10,132,255,0.20), rgba(10,132,255,0) 55%), #1C1C1E; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.08); }
+.period-card .lbl { font-size: 0.82rem; color: var(--label-2); }
+.period-card .big { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
+.period-card .big b { font-size: 2.2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.period-card .big span { color: var(--label-2); font-size: 0.94rem; }
+.settle-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; font-size: 0.88rem; color: var(--label-2); border-bottom: 0.5px solid var(--sep); font-variant-numeric: tabular-nums; }
+.settle-head b { color: var(--label); font-weight: 600; }
+
+/* ===== 空の状態 ===== */
+.empty { text-align: center; color: var(--label-2); padding: 26px 24px 22px; line-height: 1.6; font-size: 0.94rem; }
+.empty .art { width: 64px; height: 64px; margin: 0 auto 10px; display: block; }
+.empty .title { color: var(--label); font-size: 1.06rem; font-weight: 600; display: block; margin-bottom: 4px; }
+
+/* ===== シート（下から出る画面） ===== */
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 60; animation: fade-in 0.2s; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; top: calc(env(safe-area-inset-top) + 12px); z-index: 61; background: #1C1C1E; border-radius: 12px 12px 0 0; display: flex; flex-direction: column; max-width: 600px; margin: 0 auto; animation: sheet-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sheet.half { top: auto; max-height: calc(100% - env(safe-area-inset-top) - 40px); }
+@keyframes sheet-in { from { transform: translateY(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+.sheet-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 6px 8px; border-bottom: 0.5px solid var(--sep); flex-shrink: 0; }
+.sheet-bar .left { justify-self: start; }
+.sheet-bar .right { justify-self: end; font-weight: 600; }
+.sheet-title { font-weight: 600; font-size: 1rem; text-align: center; display: inline-flex; align-items: center; gap: 8px; }
+.sheet-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 16px calc(24px + env(safe-area-inset-bottom)); }
+.sheet-body .group { background: var(--cell-2); }
+.sheet-body .field, .sheet-body .quick button { background: var(--cell-2); }
+.sheet-body .choice .ch { background: #3A3A3C; }
+.sheet-body .choice .ch.ok.on { background: var(--green); }
+.sheet-body .choice .ch.miss.on { background: var(--miss-bg); }
+.sheet-body .seg { background: rgba(118,118,128,0.32); }
+.sheet-lead { text-align: center; padding: 22px 8px 4px; }
+.sheet-lead .h { font-size: 1.25rem; font-weight: 700; margin-top: 10px; line-height: 1.35; }
+.sheet-lead .p { font-size: 0.88rem; color: var(--label-2); margin-top: 6px; line-height: 1.55; }
+.choice-big { display: grid; gap: 10px; margin-top: 20px; }
+.choice-big button { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; border: none; border-radius: 14px; background: var(--cell-2); color: var(--label); text-align: left; }
+.choice-big button b { display: block; font-size: 1.06rem; }
+.choice-big button span { display: block; font-size: 0.82rem; color: var(--label-2); margin-top: 2px; }
+.choice-big button.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.choice-big button:active { background: var(--cell-press); }
+.choice-big .dot { width: 34px; height: 34px; }
+.choice-big .dot svg { width: 20px; height: 20px; }
+
+/* アクションシート（メニュー） */
+.as-wrap { position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; padding: 0 8px calc(8px + env(safe-area-inset-bottom)); max-width: 600px; margin: 0 auto; animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.as { background: rgba(44,44,46,0.97); border-radius: 14px; overflow: hidden; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.as-head { padding: 14px 16px 12px; text-align: center; font-size: 0.82rem; color: var(--label-2); line-height: 1.45; border-bottom: 0.5px solid var(--sep); }
+.as-head b { display: block; color: var(--label); font-size: 0.88rem; font-weight: 600; margin-bottom: 2px; word-break: break-word; }
+.as button { display: block; width: 100%; min-height: 56px; border: none; background: transparent; color: var(--accent); font-size: 1.12rem; }
+.as button + button { border-top: 0.5px solid var(--sep); }
+.as button:active { background: var(--cell-press); }
+.as button.danger { color: var(--red); }
+.as-cancel { margin-top: 8px; }
+.as button:disabled { opacity: 0.4; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; }
+.as-cancel button { font-weight: 600; }
+
+/* ===== タブバー ===== */
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-around; padding: 6px 8px calc(4px + env(safe-area-inset-bottom)); background: rgba(22, 22, 24, 0.86); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: 0.5px solid var(--sep); }
+.tab { position: relative; flex: 1; max-width: 120px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 50px; border: none; background: transparent; color: #8E8E93; font-size: 11px; font-weight: 500; padding: 2px 0; }
+.tab svg { width: 26px; height: 26px; }
+.tab.on { color: var(--accent); }
+.tab:active { opacity: 0.6; }
+.badge { position: absolute; top: 0; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; }
+
+/* ===== お知らせ（取り消すつき） ===== */
+.toast { position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; background: rgba(58, 58, 60, 0.97); color: var(--label); padding: 10px 10px 10px 16px; border-radius: 16px; font-size: 0.94rem; line-height: 1.4; z-index: 80; box-shadow: 0 8px 28px rgba(0,0,0,0.55); animation: toast-in 0.25s cubic-bezier(.2,.8,.2,1); }
+.toast.plain { padding-right: 16px; }
+.toast.error { background: rgba(120, 28, 30, 0.97); }
+.toast.party { background: linear-gradient(120deg, rgba(255,106,61,0.97), rgba(255,159,10,0.97)); color: #2B1300; font-weight: 600; }
+.toast .t-ic { width: 22px; height: 22px; flex-shrink: 0; }
+.toast span { flex: 1; }
+.toast button { flex-shrink: 0; border: none; border-radius: 12px; background: rgba(255,255,255,0.14); color: var(--accent); font-weight: 700; font-size: 0.88rem; min-height: 36px; padding: 0 12px; }
+.toast.party button { color: #2B1300; background: rgba(0,0,0,0.12); }
+@keyframes toast-in { from { transform: translate(-50%, 12px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+.update-bar { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 8px); z-index: 70; max-width: 576px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; background: rgba(58, 58, 60, 0.97); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,0.5); font-size: 0.88rem; }
+.update-bar span { flex: 1; }
+.update-bar button { border: none; border-radius: 10px; background: var(--accent); color: #000; font-weight: 600; min-height: 36px; padding: 0 14px; }
+
+/* ===== 紙吹雪と小さな弾け ===== */
+#fx { position: fixed; inset: 0; pointer-events: none; z-index: 90; overflow: hidden; }
+.burst { position: fixed; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 2px; background: var(--c); pointer-events: none; animation: burst 0.8s cubic-bezier(.15,.7,.3,1) forwards; }
+@keyframes burst { 0% { transform: translate(0, 0) scale(1) rotate(0deg); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(0.4) rotate(var(--rot)); opacity: 0; } }
+.conf { position: fixed; top: -16px; width: 9px; height: 14px; border-radius: 2px; background: var(--c); animation: conf var(--d) cubic-bezier(.25,.6,.4,1) forwards; }
+@keyframes conf { 0% { transform: translate(0, 0) rotate(0deg); opacity: 1; } 100% { transform: translate(var(--dx), 105vh) rotate(var(--rot)); opacity: 0.9; } }
+@media (prefers-reduced-motion: reduce) {
+  .burst, .conf { display: none; }
+  .ring-wrap.pop .ring, .sheet, .as-wrap, .toast, .sheet-backdrop { animation: none; }
+  .ring circle.prog, .ch { transition: none; }
+}
+
+/* ===== ログイン ===== */
+.login { max-width: 440px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 48px) 20px 40px; }
+.login-mark { width: 84px; height: 84px; border-radius: 22px; margin: 0 auto; display: flex; align-items: center; justify-content: center; background: linear-gradient(140deg, #FF6A3D, #FF9F0A); box-shadow: 0 10px 30px rgba(255,146,48,0.35), inset 0 0 0 0.5px rgba(255,255,255,0.25); color: #fff; }
+.login-mark svg { width: 54px; height: 54px; }
+.login h1 { text-align: center; font-size: 1.75rem; font-weight: 800; margin: 18px 0 4px; }
+.login .lead { text-align: center; color: var(--label-2); font-size: 0.94rem; margin: 0 0 26px; line-height: 1.5; }
+.who { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.who button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px 14px; border: none; border-radius: 16px; background: var(--cell); color: var(--label); font-size: 0.94rem; font-weight: 600; }
+.who button.on { box-shadow: inset 0 0 0 2px var(--accent); background: #232325; }
+.who button:active { background: var(--cell-press); }
+.login .foot { text-align: center; font-size: 0.765rem; color: var(--label-2); margin-top: 22px; line-height: 1.55; }
+.loading { text-align: center; color: var(--label-2); padding: 120px 24px; }
+.spinner { width: 28px; height: 28px; margin: 0 auto 14px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.12); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.foot-note { font-size: 0.765rem; color: var(--label-2); text-align: center; line-height: 1.55; margin: 26px 16px 0; }
+</style>
+</head>
+<body>
+<div class="statusbar-cover"></div>
+<div id="app"></div>
+<div id="sheet"></div>
+<div id="toast"></div>
+<div id="fx" aria-hidden="true"></div>
+<div id="live" class="sr" aria-live="polite"></div>
+<script>
+'use strict';
+const PREVIEW = false;
+
+/* ============================================================
+   【設定1】Firebaseの接続情報（前の版と同じ）
+============================================================ */
+const firebaseConfig = {
+  apiKey: "AIzaSyCyUHcUB_3detB3AuK_1zy4Fk4SLVssa2I",
+  authDomain: "penalty-ledger.firebaseapp.com",
+  projectId: "penalty-ledger",
+  storageBucket: "penalty-ledger.firebasestorage.app",
+  messagingSenderId: "343069486446",
+  appId: "1:343069486446:web:3d49e3d4ad41d59bff257f"
+};
+
+/* ============================================================
+   【設定2】メンバー（表示名とログイン用メールアドレス。前の版と同じ）
+   並び順が色の順番になります（1人目オレンジ、2人目グリーン、3人目ブルー、4人目ピンク）
+============================================================ */
+const ACCOUNTS = [
+  { name: "山本 一輝", email: "user1@self-improvement.com" },
+  { name: "田邊 寛基", email: "user2@self-improvement.com" },
+  { name: "岡本 幸大", email: "user3@self-improvement.com" },
+  { name: "岸田 凌",   email: "user4@self-improvement.com" }
+];
+
+/* Firebase とのやりとり（保存先とデータの形は前の版と同じ） */
+const B = (() => {
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+  auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+  const rows = (snap) => snap.docs.map((d) => Object.assign({ _id: d.id }, d.data()));
+  return {
+    TS: firebase.firestore.Timestamp,
+    onAuth: (f) => auth.onAuthStateChanged(f),
+    signIn: (email, pw) => auth.signInWithEmailAndPassword(email, pw),
+    signOut: () => auth.signOut(),
+    getAll: async (c) => rows(await db.collection(c).get()),
+    where: async (c, f, v) => rows(await db.collection(c).where(f, '==', v).get()),
+    getDoc: async (c, id) => { const s = await db.collection(c).doc(id).get(); return s.exists ? s.data() : null; },
+    setDoc: (c, id, d, merge) => (merge ? db.collection(c).doc(id).set(d, { merge: true }) : db.collection(c).doc(id).set(d)),
+    updateDoc: (c, id, d) => db.collection(c).doc(id).update(d),
+    addDoc: async (c, d) => (await db.collection(c).add(d)).id,
+    delDoc: (c, id) => db.collection(c).doc(id).delete(),
+    // 目標の記録の一部（週ごとのやった日など）だけを書き換える。null なら消す
+    setField: (c, id, path, v) => db.collection(c).doc(id).update(
+      new firebase.firestore.FieldPath(...path), v === null ? firebase.firestore.FieldValue.delete() : v),
+    batchDelete: async (list) => { const b = db.batch(); list.forEach(([c, id]) => b.delete(db.collection(c).doc(id))); await b.commit(); },
+    settlements: async (n) => rows(await db.collection('settlements').orderBy('createdAt', 'desc').limit(n).get()),
+    // 「ナイス」は、受け取る人の members の記録に cheers として足す（今のルールのまま書ける場所）
+    setCheer: (to, week, from, on) => db.collection('members').doc(to).update(
+      new firebase.firestore.FieldPath('cheers', week, from), on ? true : firebase.firestore.FieldValue.delete()),
+  };
+})();
+
+
+const APP_VERSION = 'v10';
+const POINT_PER_PENALTY = 5000;  // 1ペナルティ = 5,000P（前の版と同じ）
+const HABIT_PENALTY = 1;         // 習慣目標の未達 = 1ペナルティ
+const OUTCOME_PENALTY = 2;       // 成果目標の未達 = 2ペナルティ
+const PREF_KEY = 'pl_last_email';
+
+/* ============================================================
+   小さな道具
+============================================================ */
+const $ = (id) => document.getElementById(id);
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function jpy(n) { return Number(n).toLocaleString('ja-JP'); }
+function fmt(d) { return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; }
+function fmtMD(d) { return `${d.getMonth() + 1}/${d.getDate()}`; }
+function toKey(date) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
+function currentWeekStart(d = new Date()) {
+  const date = new Date(d);
+  const day = (date.getDay() + 6) % 7; // 月曜=0
+  date.setDate(date.getDate() - day);
+  date.setHours(0, 0, 0, 0);
+  return toKey(date);
+}
+function weekDate(weekKey) { const [y, m, d] = weekKey.split('-').map(Number); return new Date(y, m - 1, d); }
+function shiftWeek(weekKey, n) { const date = weekDate(weekKey); date.setDate(date.getDate() + n * 7); return toKey(date); }
+function weekEndMs(weekKey) { const d = weekDate(weekKey); d.setDate(d.getDate() + 7); return d.getTime() - 1; }
+function weekRangeLabel(weekKey) {
+  const s = weekDate(weekKey); const e = weekDate(weekKey); e.setDate(e.getDate() + 6);
+  return `${s.getMonth() + 1}/${s.getDate()}〜${e.getMonth() + 1}/${e.getDate()}`;
+}
+function weekShortLabel(weekKey) { const d = weekDate(weekKey); return `${d.getMonth() + 1}/${d.getDate()}`; }
+function weekName(w) {
+  const tw = currentWeekStart();
+  if (w === tw) return '今週';
+  if (w === shiftWeek(tw, -1)) return '先週';
+  return weekShortLabel(w) + 'の週';
+}
+function ms(ts) { return ts && ts.toMillis ? ts.toMillis() : 0; }
+function clean(r) {
+  const o = {};
+  Object.keys(r).forEach((k) => { if (k !== '_id' && r[k] !== undefined) o[k] = r[k]; });
+  return o;
+}
+function say(text) { const el = $('live'); if (el) { el.textContent = ''; setTimeout(() => { el.textContent = text; }, 30); } }
+
+/* ============================================================
+   絵（このアプリ用に描いた塗りの絵。外部の画像や絵文字は使わない）
+============================================================ */
+function fsvg(inner, cls) { return `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${inner}</svg>`; }
+function lsvg(paths, w) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w || 2}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`; }
+const ART = {
+  target: '<circle cx="12" cy="12" r="9.6" opacity=".38"/><circle cx="12" cy="12" r="6.4" opacity=".62"/><circle cx="12" cy="12" r="3.1"/><path d="M13.2 10.8l6.6-6.6" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><path d="M17.4 3.4l2.9.3.3 2.9-1.6 1.6-2.9-.3-.3-2.9z"/>',
+  trophy: '<path d="M7.2 3.2h9.6v5.6a4.8 4.8 0 0 1-9.6 0z"/><path d="M7.2 4.8H4.6c-.5 0-.9.4-.8.9.3 2.4 1.6 4.1 3.8 4.6M16.8 4.8h2.6c.5 0 .9.4.8.9-.3 2.4-1.6 4.1-3.8 4.6" fill="none" stroke="currentColor" stroke-width="1.7" opacity=".65"/><rect x="10.7" y="13.2" width="2.6" height="3.6" opacity=".7"/><rect x="7.4" y="16.8" width="9.2" height="3.4" rx="1.3"/><path d="M10.2 6.6l1.1 1.1 2.4-2.4" stroke="#000" stroke-opacity=".22" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  coin: '<ellipse cx="9.2" cy="7" rx="6.2" ry="2.7"/><path d="M3 7v3.3c0 1.5 2.8 2.7 6.2 2.7s6.2-1.2 6.2-2.7V7c0 1.5-2.8 2.7-6.2 2.7S3 8.5 3 7z" opacity=".6"/><ellipse cx="14.8" cy="13.6" rx="6.2" ry="2.7"/><path d="M8.6 13.6v3.3c0 1.5 2.8 2.7 6.2 2.7S21 18.4 21 16.9v-3.3c0 1.5-2.8 2.7-6.2 2.7s-6.2-1.2-6.2-2.7z" opacity=".6"/>',
+  adj: '<rect x="3" y="3" width="18" height="18" rx="5" opacity=".32"/><rect x="5.6" y="7.9" width="6.4" height="2.2" rx="1.1"/><rect x="7.7" y="5.8" width="2.2" height="6.4" rx="1.1"/><rect x="12" y="14.4" width="6.4" height="2.2" rx="1.1"/><path d="M16.6 6.2l-9.2 11.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="4" opacity=".35"/><rect x="3" y="5" width="18" height="5" rx="2.5"/><rect x="7" y="2.5" width="2.2" height="5" rx="1.1"/><rect x="14.8" y="2.5" width="2.2" height="5" rx="1.1"/><circle cx="8" cy="14.5" r="1.6"/><circle cx="12" cy="14.5" r="1.6"/><circle cx="16" cy="14.5" r="1.6" opacity=".5"/>',
+  spark: '<path d="M12 2.2l2.1 5.4 5.8.4-4.5 3.7 1.5 5.6L12 14.2l-4.9 3.1 1.5-5.6-4.5-3.7 5.8-.4z"/><circle cx="19.6" cy="18.4" r="1.7" opacity=".6"/><circle cx="4.6" cy="19" r="1.3" opacity=".6"/>',
+  ledger: '<rect x="3.6" y="2.6" width="14.6" height="18.8" rx="2.8"/><rect x="3.6" y="2.6" width="3.4" height="18.8" rx="1.5" fill="#000" fill-opacity=".16"/><rect x="9" y="7" width="6.6" height="1.8" rx=".9" fill="#000" fill-opacity=".2"/><rect x="9" y="10.6" width="4.4" height="1.8" rx=".9" fill="#000" fill-opacity=".2"/><circle cx="17.2" cy="16.8" r="5" fill="#30D158" stroke="#fff" stroke-width="1.4"/><path d="M15 16.9l1.5 1.5 2.8-3" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+const FLAME = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="flg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFB340"/><stop offset="1" stop-color="#FF6A3D"/></linearGradient></defs><path fill="url(#flg)" d="M12.4 2.2c.5 3.1 3.3 4.7 4.7 7.2 1.4 2.4 1.4 5.3-.1 7.5A6.3 6.3 0 0 1 5.6 16c-.6-2.5.5-4.7 2-6.3.2 1.6 1 2.7 2.1 3.2-.6-3.9.6-7.9 2.7-10.7z"/><path fill="#FFE27A" d="M12.3 12.4c1.6 1.4 2.6 2.9 2.2 4.6a2.5 2.5 0 0 1-4.8.1c-.3-1.7.9-3.1 2.6-4.7z"/></svg>';
+const ICON = {
+  home: () => fsvg('<path d="M3.2 10.4L12 3.2l8.8 7.2V19a2 2 0 0 1-2 2h-4v-5.6H9.2V21h-4a2 2 0 0 1-2-2z" opacity=".38"/><path d="M12 2.6l9.6 7.9-1.4 1.6L12 5.4l-8.2 6.7-1.4-1.6z"/><rect x="9.2" y="14.2" width="5.6" height="6.8" rx="1.4"/>'),
+  people: () => fsvg('<circle cx="8.6" cy="7.8" r="3.7"/><path d="M1.8 19.4c0-3.7 3-6.4 6.8-6.4s6.8 2.7 6.8 6.4c0 .6-.5 1-1 1H2.8c-.6 0-1-.4-1-1z"/><circle cx="17" cy="8.4" r="3" opacity=".5"/><path d="M15.4 13.1c3.8-.5 6.8 1.9 6.8 5.5 0 .5-.4.9-.9.9h-4.2c.1-2.6-.6-4.7-1.7-6.4z" opacity=".5"/>'),
+  coins: () => fsvg(ART.coin),
+  cal: () => fsvg(ART.cal),
+  more: () => fsvg('<circle cx="5.5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="18.5" cy="12" r="1.9"/>'),
+  check: () => lsvg('<path d="M5 12.5l4.2 4.2L19 7"/>', 2.6),
+  cross: () => lsvg('<path d="M7 7l10 10M17 7L7 17"/>', 2.4),
+  dash: () => lsvg('<path d="M7 12h10"/>', 2.4),
+  wait: () => lsvg('<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.6 1.8"/>', 2),
+  spark: () => fsvg(ART.spark),
+  calOut: () => lsvg('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', 1.9),
+};
+const CHEV = '<svg class="chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const PLUS_MARK = '<svg class="plus-mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" fill="#3A3A3C"/><path d="M13 8v10M8 13h10" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>';
+function tile(kind, art, cls) { return `<span class="tile ${kind}${cls ? ' ' + cls : ''}">${fsvg(ART[art])}</span>`; }
+
+// メンバーの色（登録順に4色。Apple のシステムカラーをもとにした2色のグラデーション）
+const MEMBER_COLORS = [
+  { a: '#FF6A3D', b: '#FF9F0A', tint: 'rgba(255,146,48,0.16)' },
+  { a: '#30D158', b: '#25B8A0', tint: 'rgba(48,209,88,0.15)' },
+  { a: '#5E5CE6', b: '#64A8FF', tint: 'rgba(94,92,230,0.20)' },
+  { a: '#FF375F', b: '#FF6482', tint: 'rgba(255,55,95,0.16)' },
+];
+
+/* ============================================================
+   状態
+============================================================ */
+const S = {
+  me: null, members: {}, memberData: {}, goals: [], habits: [], outcomes: [], redeems: [], adjusts: [],
+  periodStart: null, settlements: null, loaded: false, loadedAt: 0, loadError: false,
+};
+let HIDX = {};   // goalId__weekStart -> 習慣の記録
+let OIDX = {};   // goalId -> 成果の記録（最新の1件）
+let CALC = null; // 残高の集計
+const UI = {
+  tab: 'home', week: null, pointsUid: null, sheet: null, updateReady: false,
+  loginEmail: (() => { try { return localStorage.getItem(PREF_KEY); } catch (e) { return null; } })(),
+  loginBusy: false, loginErr: '', pop: null, authReady: false,
+};
+
+/* ============================================================
+   読み込み（データの形は前の版とまったく同じ。項目を足していない）
+============================================================ */
+async function loadAll() {
+  const [mem, goals, hab, out, red, adj, per] = await Promise.all([
+    B.getAll('members'), B.getAll('goals'), B.getAll('habitRecords'), B.getAll('outcomeRecords'),
+    B.getAll('redemptions'), B.getAll('adjustments'), B.getDoc('settings', 'period'),
+  ]);
+  S.members = {}; S.memberData = {};
+  mem.forEach((m) => { S.members[m._id] = m.name; S.memberData[m._id] = m; });
+  S.goals = goals.map((g) => Object.assign({ id: g._id }, g)).sort((a, b) => ms(a.createdAt) - ms(b.createdAt));
+  S.habits = hab; S.outcomes = out; S.redeems = red; S.adjusts = adj;
+  if (per && per.startAt) {
+    S.periodStart = per.startAt.toDate();
+  } else {
+    const now = B.TS.now();
+    await B.setDoc('settings', 'period', { startAt: now });
+    S.periodStart = now.toDate();
+  }
+  reindex();
+  S.loaded = true; S.loadedAt = Date.now(); S.loadError = false;
+}
+async function loadSettlements() {
+  S.settlements = await B.settlements(20);
+}
+function reindex() {
+  HIDX = {};
+  S.habits.forEach((r) => {
+    const k = `${r.goalId}__${r.weekStart}`;
+    const cur = HIDX[k];
+    if (!cur || ms(r.updatedAt || r.createdAt) >= ms(cur.updatedAt || cur.createdAt)) HIDX[k] = r;
+  });
+  // 1目標につき1件を正とし、古い重複がある場合は最新を採用する（前の版と同じ考え方）
+  OIDX = {};
+  S.outcomes.forEach((r) => {
+    const cur = OIDX[r.goalId];
+    if (!cur || (r.createdAt && cur.createdAt && r.createdAt.toMillis() > cur.createdAt.toMillis())) OIDX[r.goalId] = r;
+  });
+  CALC = computeAll();
+}
+
+/* 残高の考え方（前の版とまったく同じ計算。精算してもリセットされない累計方式）
+   発生P = (習慣の未達 × 1 + 成果の未達 × 2) × 5,000
+   残高  = 発生P + 手動調整P − 消化P
+   「今期」は取り組み期間の内訳表示のためだけに使う */
+function computeAll() {
+  const periodMs = B.TS.fromDate(S.periodStart).toMillis();
+  const blank = () => ({ count: 0, earned: 0, adjusted: 0, redeemed: 0, balance: 0 });
+  const all = {}, period = {};
+  Object.keys(S.members).forEach((uid) => { all[uid] = blank(); period[uid] = blank(); });
+  const ensure = (uid) => { if (!all[uid]) all[uid] = blank(); if (!period[uid]) period[uid] = blank(); };
+  const inPeriod = (ts) => ts && ts.toMillis() >= periodMs;
+  S.habits.forEach((r) => {
+    if (r.result !== 'fail') return;
+    ensure(r.ownerUid);
+    all[r.ownerUid].count += HABIT_PENALTY;
+    if (inPeriod(r.createdAt)) period[r.ownerUid].count += HABIT_PENALTY;
+  });
+  S.outcomes.forEach((r) => {
+    if (r.result !== 'fail') return;
+    ensure(r.ownerUid);
+    all[r.ownerUid].count += OUTCOME_PENALTY;
+    if (inPeriod(r.createdAt)) period[r.ownerUid].count += OUTCOME_PENALTY;
+  });
+  S.redeems.forEach((r) => {
+    ensure(r.ownerUid);
+    all[r.ownerUid].redeemed += (r.points || 0);
+    if (inPeriod(r.createdAt)) period[r.ownerUid].redeemed += (r.points || 0);
+  });
+  S.adjusts.forEach((r) => {
+    ensure(r.ownerUid);
+    all[r.ownerUid].adjusted += (r.points || 0);
+    if (inPeriod(r.createdAt)) period[r.ownerUid].adjusted += (r.points || 0);
+  });
+  [all, period].forEach((set) => {
+    Object.keys(set).forEach((uid) => {
+      const t = set[uid];
+      t.earned = t.count * POINT_PER_PENALTY;
+      t.balance = t.earned + t.adjusted - t.redeemed;
+    });
+  });
+  return { all, period };
+}
+
+/* ============================================================
+   メンバーと目標の見方
+============================================================ */
+function nameOf(uid) { return S.members[uid] || '?'; }
+function familyName(uid) { const n = nameOf(uid); return n.split(/\s+/)[0] || n; }
+function givenName(uid) { const p = nameOf(uid).split(/\s+/); return p[1] || p[0]; }
+function memberIndex(uid) {
+  const i = ACCOUNTS.findIndex((a) => a.name === S.members[uid]);
+  if (i >= 0) return i;
+  let h = 0; String(uid).split('').forEach((c) => { h = (h * 31 + c.charCodeAt(0)) >>> 0; });
+  return ACCOUNTS.length + (h % MEMBER_COLORS.length);
+}
+function colorOf(uid) { return MEMBER_COLORS[memberIndex(uid) % MEMBER_COLORS.length]; }
+function avatar(uid, size) {
+  const c = colorOf(uid);
+  return `<span class="av ${size || ''}" style="--a:${c.a};--b:${c.b}" aria-hidden="true">${esc(familyName(uid).slice(0, 1))}</span>`;
+}
+// 並び順：自分が先頭、そのあとは登録順（残高の多い順には並べない）
+function memberUids() {
+  return Object.keys(S.members).sort((a, b) => {
+    if (a === S.me.uid) return -1; if (b === S.me.uid) return 1;
+    return memberIndex(a) - memberIndex(b);
+  });
+}
+function isMe(uid) { return uid === S.me.uid; }
+function goalsOf(uid, type) { return S.goals.filter((g) => g.ownerUid === uid && g.active !== false && (!type || g.type === type)); }
+function hiddenGoalsOf(uid) { return S.goals.filter((g) => g.ownerUid === uid && g.active === false); }
+function habitRec(gid, w) { return HIDX[`${gid}__${w}`]; }
+// 週◯回の目標（goal.perWeek に回数）。やった日は goal.checks[週の月曜] に日付の一覧で持つ
+function perWeekOf(g) { const n = Number(g && g.perWeek); return n >= 1 ? Math.min(7, Math.floor(n)) : 0; }
+function checksOf(g, w) { const c = g && g.checks && g.checks[w]; return Array.isArray(c) ? c : []; }
+const DOW = ['月', '火', '水', '木', '金', '土', '日'];
+function weekDays(w) { const out = []; for (let i = 0; i < 7; i++) { const d = weekDate(w); d.setDate(d.getDate() + i); out.push(toKey(d)); } return out; }
+function guessPerWeek(title) { const m = String(title || '').match(/週\s*([1-7１-７])\s*(回|日)/); if (!m) return 0; return Number(String(m[1]).replace(/[１-７]/, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))); }
+function weekSummary(habits, w) {
+  let s = 0, f = 0;
+  habits.forEach((g) => { const r = habitRec(g.id, w); if (r) { if (r.result === 'success') s++; else f++; } });
+  return { n: habits.length, s, f, p: habits.length - s - f };
+}
+// その週に数える目標（その週の終わりまでに作られていたか、その週の記録がある目標）
+function relevantHabits(uid, w) {
+  const end = weekEndMs(w);
+  return S.goals.filter((g) => g.ownerUid === uid && g.type === 'habit' &&
+    ((g.active !== false && (!g.createdAt || ms(g.createdAt) <= end)) || habitRec(g.id, w)));
+}
+function goalStreak(gid, fromWeek) {
+  let w = fromWeek; const r = habitRec(gid, w);
+  if (!r) w = shiftWeek(w, -1); else if (r.result !== 'success') return 0;
+  let c = 0;
+  for (let i = 0; i < 260; i++) { const x = habitRec(gid, w); if (x && x.result === 'success') { c++; w = shiftWeek(w, -1); } else break; }
+  return c;
+}
+// 全部の習慣を達成した週が何週続いているか
+function perfectStreak(uid) {
+  const tw = currentWeekStart();
+  let w = tw;
+  const cur = weekSummary(relevantHabits(uid, tw), tw);
+  if (cur.f > 0) return 0;
+  if (cur.n === 0 || cur.p > 0) w = shiftWeek(tw, -1);
+  let c = 0;
+  for (let i = 0; i < 260; i++) {
+    const sm = weekSummary(relevantHabits(uid, w), w);
+    if (sm.n > 0 && sm.s === sm.n) { c++; w = shiftWeek(w, -1); } else break;
+  }
+  return c;
+}
+function cheersFor(uid, w) {
+  const d = S.memberData[uid];
+  const c = d && d.cheers && d.cheers[w];
+  return c ? Object.keys(c).filter((k) => c[k] && S.members[k]) : [];
+}
+
+/* ============================================================
+   画面
+============================================================ */
+function navTitle(title, kicker) {
+  return `<header class="nav-title"><div><div class="kicker">${kicker}</div><h1>${title}</h1></div>
+    <button class="avatar-btn" data-act="openSettings" aria-label="設定とログアウト">${avatar(S.me.uid, 'md')}</button></header>`;
+}
+function ring(done, total, opt) {
+  opt = opt || {};
+  const size = 120, sw = opt.sw || 13, r = (size - sw) / 2, c = 2 * Math.PI * r;
+  const p = total ? Math.min(1, done / total) : 0;
+  const id = 'rg' + Math.random().toString(36).slice(2, 8);
+  const grad = opt.green ? ['#30D158', '#25B8A0'] : ['#FF6A3D', '#FF9F0A'];
+  return `<svg class="ring" viewBox="0 0 ${size} ${size}" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${grad[0]}"/><stop offset="1" stop-color="${grad[1]}"/></linearGradient></defs>
+    <circle cx="60" cy="60" r="${r}" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="${sw}"/>
+    <circle class="prog" cx="60" cy="60" r="${r}" fill="none" stroke="url(#${id})" stroke-width="${sw}" stroke-linecap="round"
+      stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - p)).toFixed(2)}" transform="rotate(-90 60 60)" ${p === 0 ? 'opacity="0"' : ''}/></svg>`;
+}
+function weekSeg(w, act) {
+  const tw = currentWeekStart(), lw = shiftWeek(tw, -1);
+  return `<div class="seg" role="tablist" aria-label="記録する週">
+    <button role="tab" class="${w === lw ? 'on' : ''}" aria-selected="${w === lw}" data-act="${act}" data-w="${lw}">先週 ${weekShortLabel(lw)}〜</button>
+    <button role="tab" class="${w === tw ? 'on' : ''}" aria-selected="${w === tw}" data-act="${act}" data-w="${tw}">今週 ${weekShortLabel(tw)}〜</button></div>`;
+}
+
+/* --- 目標の一覧（ホームと、メンバーのシートで共通） --- */
+function habitRows(uid, w) {
+  const habits = goalsOf(uid, 'habit');
+  const tw = currentWeekStart();
+  let h = habits.map((g) => {
+    if (perWeekOf(g)) return countRow(g, w);
+    const r = habitRec(g.id, w);
+    const st = goalStreak(g.id, w);
+    let sub;
+    if (!r) sub = `<span>${w === tw ? 'まだ記録していません' : '未記録'}</span>`;
+    else if (r.result === 'success') sub = `<span class="ok">達成</span>`;
+    else sub = `<span class="miss">未達</span><span>· +${jpy(HABIT_PENALTY * POINT_PER_PENALTY)}P</span>`;
+    if (st >= 2) sub += `<span>· </span>${FLAME}<span>${st}週連続</span>`;
+    if (r && r.enteredByUid && r.enteredByUid !== g.ownerUid) sub += `<span>· ${esc(familyName(r.enteredByUid))}が入力</span>`;
+    const ok = r && r.result === 'success', miss = r && r.result === 'fail';
+    return `<div class="goal">
+      <div class="goal-top">${tile('habit', 'target')}
+        <div class="goal-main"><div class="goal-title">${esc(g.title)}</div><div class="goal-sub">${sub}</div></div>
+        <button class="more" data-act="goalMenu" data-g="${g.id}" aria-label="「${esc(g.title)}」のメニュー">${ICON.more()}</button></div>
+      <div class="choice" role="group" aria-label="${esc(g.title)}の結果">
+        <button class="ch ok ${ok ? 'on' : ''}" aria-pressed="${!!ok}" data-act="habit" data-g="${g.id}" data-w="${w}" data-r="success">${ICON.check()}達成</button>
+        <button class="ch miss ${miss ? 'on' : (ok ? 'dim' : '')}" aria-pressed="${!!miss}" data-act="habit" data-g="${g.id}" data-w="${w}" data-r="fail">${ICON.cross()}未達</button>
+      </div></div>`;
+  }).join('');
+  h += `<button class="row-btn" data-act="addGoal" data-u="${uid}" data-t="habit">${PLUS_MARK}習慣目標を追加</button>`;
+  return `<div class="group">${h}</div>`;
+}
+function countRow(g, w) {
+  const n = perWeekOf(g), tw = currentWeekStart(), today = toKey(new Date());
+  const days = checksOf(g, w), cnt = days.length;
+  const r = habitRec(g.id, w);
+  const st = goalStreak(g.id, w);
+  let sub;
+  if (r && r.result === 'success') sub = `<span class="ok">達成</span><span>· ${cnt}/${n}回</span>`;
+  else if (r) sub = `<span class="miss">未達</span><span>· ${cnt}/${n}回 · +${jpy(HABIT_PENALTY * POINT_PER_PENALTY)}P</span>`;
+  else if (w >= tw) sub = cnt ? `<span>${cnt}/${n}回 · あと${n - cnt}回</span>` : `<span>週${n}回が目標 · やった日を押す</span>`;
+  else sub = `<span>${cnt}/${n}回 · 結果がまだ決まっていません</span>`;
+  if (st >= 2) sub += `<span>· </span>${FLAME}<span>${st}週連続</span>`;
+  if (r && r.enteredByUid && r.enteredByUid !== g.ownerUid) sub += `<span>· ${esc(familyName(r.enteredByUid))}が入力</span>`;
+  const done = r && r.result === 'success';
+  let bar = '';
+  for (let i = 0; i < Math.max(n, cnt); i++) bar += `<i class="${i < cnt ? 'on' : ''}"></i>`;
+  const chips = weekDays(w).map((d, i) => {
+    const on = days.indexOf(d) >= 0, fut = d > today;
+    const md = weekDate(w); md.setDate(md.getDate() + i);
+    return `<button class="day ${on ? 'on' : ''}${d === today ? ' today' : ''}" ${fut ? 'disabled' : ''} aria-pressed="${on}" aria-label="${md.getMonth() + 1}月${md.getDate()}日（${DOW[i]}）${on ? '、やった' : ''}" data-act="day" data-g="${g.id}" data-w="${w}" data-d="${d}">${on ? ICON.check() : DOW[i]}</button>`;
+  }).join('');
+  const foot = (!r && w < tw && cnt < n)
+    ? `<div class="cnt-foot"><span>やった日の入れ忘れがなければ</span><button data-act="habit" data-g="${g.id}" data-w="${w}" data-r="fail">未達で確定</button></div>` : '';
+  return `<div class="goal">
+    <div class="goal-top">${tile('habit', 'target')}
+      <div class="goal-main"><div class="goal-title">${esc(g.title)}</div><div class="goal-sub">${sub}</div></div>
+      <button class="more" data-act="goalMenu" data-g="${g.id}" aria-label="「${esc(g.title)}」のメニュー">${ICON.more()}</button></div>
+    <div class="cnt-bar ${done ? 'done' : ''}" aria-hidden="true">${bar}</div>
+    <div class="days" role="group" aria-label="${esc(g.title)}：やった日">${chips}</div>${foot}</div>`;
+}
+function outcomeRows(uid) {
+  const outs = goalsOf(uid, 'outcome');
+  let h = outs.map((g) => {
+    const r = OIDX[g.id];
+    let sub;
+    if (!r) sub = '<span>結果待ち · 期間の終わりに判定</span>';
+    else if (r.result === 'success') sub = '<span class="ok">達成</span>';
+    else sub = `<span class="miss">未達</span><span>· +${jpy(OUTCOME_PENALTY * POINT_PER_PENALTY)}P</span>`;
+    if (r && r.enteredByUid && r.enteredByUid !== g.ownerUid) sub += `<span>· ${esc(familyName(r.enteredByUid))}が入力</span>`;
+    return `<div class="goal"><div class="goal-top">${tile('outcome', 'trophy')}
+      <div class="goal-main"><div class="goal-title">${esc(g.title)}</div><div class="goal-sub">${sub}</div></div>
+      <button class="out-btn" data-act="outcome" data-g="${g.id}">${r ? '変更' : '結果を記録'}</button>
+      <button class="more" data-act="goalMenu" data-g="${g.id}" aria-label="「${esc(g.title)}」のメニュー">${ICON.more()}</button></div></div>`;
+  }).join('');
+  h += `<button class="row-btn" data-act="addGoal" data-u="${uid}" data-t="outcome">${PLUS_MARK}成果目標を追加</button>`;
+  return `<div class="group">${h}</div>`;
+}
+
+/* --- ホーム --- */
+function heroMessage(sm, w) {
+  const tw = currentWeekStart();
+  const now = w === tw;
+  if (sm.n === 0) return '最初の習慣目標を決めよう';
+  if (sm.s === sm.n) return now ? '今週はパーフェクト！' : 'この週はパーフェクト！';
+  if (sm.p === sm.n) return now ? '今週もいいスタートを切ろう' : 'この週の結果を記録しよう';
+  if (sm.f === 0 && sm.p === 1) return 'あと1つでパーフェクト';
+  if (sm.f === 0) return `${sm.s}つ達成。いい調子`;
+  if (sm.p > 0) return `${sm.s}つ達成。残りも記録しよう`;
+  return now ? `${sm.s}つ達成。来週も続けよう` : `${sm.s}つ達成`;
+}
+function renderHome() {
+  const uid = S.me.uid, w = UI.week, tw = currentWeekStart(), lw = shiftWeek(tw, -1);
+  const habits = goalsOf(uid, 'habit');
+  const sm = weekSummary(habits, w);
+  const streak = perfectStreak(uid);
+  let h = navTitle(w === tw ? '今週' : (w === lw ? '先週' : weekShortLabel(w) + 'の週'), `${weekRangeLabel(w)}　${esc(givenName(uid))}さん`);
+  h += '<main class="page">';
+  h += `<div class="week-bar">${weekSeg(w, 'setWeek')}<button class="icon-btn" data-act="openWeeks" aria-label="ほかの週を選ぶ">${ICON.calOut()}</button></div>`;
+  if (w !== tw && w !== lw) {
+    h += `<div class="week-pill"><span><b>${weekRangeLabel(w)}</b> の週を記録しています</span><button class="btn-plain" data-act="setWeek" data-w="${tw}">今週に戻る</button></div>`;
+  }
+  // 先週の記録が残っているときだけ、1か所でお知らせする
+  if (w === tw && habits.length) {
+    const lp = weekSummary(relevantHabits(uid, lw).filter((g) => g.active !== false), lw).p;
+    if (lp > 0) h += `<div class="notice"><div class="txt"><b>先週の記録があと${lp}件</b><br>${weekRangeLabel(lw)} の結果も入れておこう</div><button data-act="setWeek" data-w="${lw}">先週を記録</button></div>`;
+  }
+  // 今週のリング
+  const pop = UI.pop === 'home' ? ' pop' : ''; UI.pop = null;
+  const cheers = w === tw ? cheersFor(uid, tw) : [];
+  h += `<section class="hero"><div class="ring-wrap${pop}${sm.n && sm.s === sm.n ? ' all' : ''}">${ring(sm.s, sm.n)}
+      <div class="ring-center"><div class="ring-num num">${sm.s}<small>/${sm.n}</small></div><div class="ring-den">達成</div></div></div>
+    <div class="hero-side"><div class="hero-kicker">${w === tw ? '今週の習慣' : weekName(w) + 'の習慣'}</div>
+      <div class="hero-msg">${heroMessage(sm, w)}</div>
+      ${streak > 0 ? `<div class="hero-streak">${FLAME}<b>${streak}</b>週連続パーフェクト</div>` : (sm.n ? `<div class="hero-streak">全部達成した週が続くと、ここに表示されます</div>` : '')}
+      ${cheers.length ? `<div class="hero-cheer"><span class="av-stack">${cheers.map((u) => avatar(u, 'sm')).join('')}</span><span>${cheers.map((u) => esc(familyName(u))).join('、')}さんからナイス</span></div>` : ''}
+    </div></section>`;
+  // 習慣目標
+  h += `<section class="section"><div class="section-head"><span class="strong">習慣目標</span><span>週ごとに判定</span></div>${habitRows(uid, w)}
+    <div class="section-foot">週◯回の目標は、やった日を押すと1回ずつたまり、回数に届くと達成になります。未達のときは ${jpy(HABIT_PENALTY * POINT_PER_PENALTY)}P。押したあと数秒は取り消せます。</div></section>`;
+  // 成果目標
+  h += `<section class="section"><div class="section-head"><span class="strong">成果目標</span><span>期間の終わりに判定</span></div>${outcomeRows(uid)}
+    <div class="section-foot">未達のときは ${jpy(OUTCOME_PENALTY * POINT_PER_PENALTY)}P が加わります。</div></section>`;
+  // これまでの20週
+  h += weeksGrid(uid, w);
+  // 残高（小さく）
+  const t = CALC.all[uid] || { balance: 0 };
+  h += `<section class="section"><button class="bal-mini" data-act="tab" data-t="points">${tile('coin', 'coin')}
+    <span class="row-label">ペナルティ残高<span class="row-sub">消化の記録はポイントのページから</span></span><span class="v">${jpy(t.balance)}P</span>${CHEV}</button></section>`;
+  h += `<p class="foot-note">記録はメンバー全員に見えます。知られたくない内容は、自分だけが分かる書き方にしてください。</p>`;
+  return h + '</main>';
+}
+function weeksGrid(uid, selW) {
+  const tw = currentWeekStart();
+  let cells = '', perfect = 0, active = 0;
+  for (let i = 19; i >= 0; i--) {
+    const w = shiftWeek(tw, -i);
+    const sm = weekSummary(relevantHabits(uid, w), w);
+    let cls = '';
+    if (sm.n && (sm.s + sm.f) > 0) {
+      active++;
+      const lv = Math.round((sm.s / sm.n) * 4);
+      cls = lv > 0 ? 'l' + lv : 'l0r';
+      if (sm.s === sm.n) perfect++;
+    }
+    const label = `${weekRangeLabel(w)}：${sm.n ? `${sm.n}個中${sm.s}個達成` : '目標なし'}`;
+    cells += `<button class="${cls}${w === tw ? ' cur' : ''}${w === selW ? ' sel' : ''}" data-act="setWeek" data-w="${w}" aria-label="${label}" title="${label}"></button>`;
+  }
+  return `<section class="section"><div class="section-head"><span class="strong">これまでの20週</span><span>マスを押すとその週へ</span></div>
+    <div class="group weeks-card"><div class="big-stat"><b class="num">${perfect}</b><span>週パーフェクト（記録した${active}週のうち）</span></div>
+    <div class="wgrid">${cells}</div>
+    <div class="wlegend"><span>20週前</span><span class="keys"><span>少</span><i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>全部達成</span></span><span>今週</span></div></div></section>`;
+}
+
+/* --- みんな --- */
+function renderAll() {
+  const tw = currentWeekStart();
+  const uids = memberUids();
+  let ts = 0, tn = 0;
+  uids.forEach((u) => { const sm = weekSummary(goalsOf(u, 'habit'), tw); ts += sm.s; tn += sm.n; });
+  let h = navTitle('みんな', `${weekRangeLabel(tw)}（今週）`);
+  h += '<main class="page">';
+  h += `<section class="team"><div class="ring-wrap">${ring(ts, tn, { green: true, sw: 14 })}<div class="ring-center"><div class="ring-num num">${tn ? Math.round(ts / tn * 100) : 0}<small>%</small></div></div></div>
+    <div class="hero-side"><div class="hero-kicker">今週のみんな</div><div class="hero-msg">${tn ? `${tn}個の習慣のうち ${ts}個を達成` : 'まだ目標がありません'}</div>
+    <div class="hero-streak" style="margin-top:6px">がんばった人に「ナイス」を送れます</div></div></section>`;
+  uids.forEach((u) => {
+    const habits = goalsOf(u, 'habit'), outs = goalsOf(u, 'outcome');
+    const sm = weekSummary(habits, tw);
+    const bal = CALC.all[u] ? CALC.all[u].balance : 0;
+    const rows = habits.map((g) => {
+      const r = habitRec(g.id, tw);
+      const n = perWeekOf(g), cnt = checksOf(g, tw).length;
+      let [cls, ic, st] = !r ? ['', ICON.dash(), '未記録'] : (r.result === 'success' ? ['ok', ICON.check(), '達成'] : ['miss', ICON.cross(), '未達']);
+      if (n && !r) { st = `${cnt}/${n}回`; if (cnt) { cls = 'wait'; ic = `<b style="font-size:.7rem">${cnt}</b>`; } }
+      else if (n && r && r.result === 'success') st = `達成 ${cnt}/${n}回`;
+      return `<div class="mgoal"><span class="dot ${cls}">${ic}</span><span class="t">${esc(g.title)}</span><span class="mstate ${cls}">${st}</span></div>`;
+    }).join('') + outs.map((g) => {
+      const r = OIDX[g.id];
+      const [cls, ic, st] = !r ? ['wait', ICON.wait(), '結果待ち'] : (r.result === 'success' ? ['ok', ICON.check(), '達成'] : ['miss', ICON.cross(), '未達']);
+      return `<div class="mgoal"><span class="dot ${cls}">${ic}</span><span class="t">${esc(g.title)}</span><span class="mstate ${cls === 'wait' ? '' : cls}">${st}</span></div>`;
+    }).join('');
+    const cheers = cheersFor(u, tw);
+    const mine = cheers.indexOf(S.me.uid) >= 0;
+    const cheerTxt = cheers.length ? `<span class="av-stack">${cheers.map((x) => avatar(x, 'sm')).join('')}</span><span>${cheers.length}人がナイス</span>` : '';
+    h += `<article class="mcard"><div class="mhead">${avatar(u)}<div class="mname">${esc(nameOf(u))}${isMe(u) ? '<small>自分</small>' : ''}<div class="mbal">ペナルティ残高 ${jpy(bal)}P</div></div>
+        <div class="ring-wrap sm">${ring(sm.s, sm.n, { sw: 16 })}<div class="ring-center"><div class="ring-num num">${sm.s}</div></div></div></div>
+      <div class="mgoals">${rows || '<div class="mgoal"><span class="t" style="color:var(--label-2)">目標がまだありません</span></div>'}</div>
+      <div class="mfoot"><div class="cheers">${isMe(u) ? (cheerTxt || '<span>今週のナイスはまだです</span>') : cheerTxt}</div>
+        ${isMe(u) ? '' : `<button class="cheer-btn ${mine ? 'on' : ''}" aria-pressed="${mine}" data-act="cheer" data-u="${u}">${ICON.spark()}${mine ? 'ナイス済み' : 'ナイス'}</button>`}
+        <button class="link-btn" data-act="openMember" data-u="${u}">${isMe(u) ? '記録' : '記録・代理'}${CHEV}</button></div>
+</article>`;
+  });
+  return h + '</main>';
+}
+
+/* --- ポイント（消化・調整） --- */
+function renderPoints() {
+  const uid = UI.pointsUid || S.me.uid;
+  const t = CALC.all[uid] || { earned: 0, adjusted: 0, redeemed: 0, balance: 0 };
+  const p = CALC.period[uid] || { count: 0, redeemed: 0, adjusted: 0 };
+  let h = navTitle('ポイント', '残高と消化の記録');
+  h += '<main class="page"><div class="pick-member" role="tablist" aria-label="だれの記録か">';
+  memberUids().forEach((u) => {
+    h += `<button class="pm ${u === uid ? 'on' : ''}" role="tab" aria-selected="${u === uid}" data-act="pointsMember" data-u="${u}">${avatar(u, 'lg')}<span>${isMe(u) ? '自分' : esc(familyName(u))}</span></button>`;
+  });
+  h += '</div>';
+  if (!isMe(uid)) h += proxyBand(uid);
+  const total = t.redeemed + Math.max(0, t.balance);
+  const pct = total > 0 ? Math.round((t.redeemed / total) * 100) : 0;
+  h += `<section class="bal-card"><div class="lbl">${isMe(uid) ? 'あなた' : esc(familyName(uid)) + 'さん'}のペナルティ残高</div>
+    <div class="val num ${t.balance === 0 ? 'zero' : ''}">${jpy(t.balance)}<small>P</small></div>
+    <div class="bar"><i style="width:${pct}%"></i></div><div class="bar-cap"><span>これまでに ${jpy(t.redeemed)}P 消化</span><span>${pct}%</span></div>
+    <div class="bal-break"><div><span>未達で発生</span><b>${jpy(t.earned)}P</b></div><div><span>手動調整</span><b>${t.adjusted > 0 ? '+' : ''}${jpy(t.adjusted)}P</b></div><div><span>消化</span><b>${jpy(t.redeemed)}P</b></div></div></section>`;
+  h += `<section class="section"><div class="btn-pair"><button class="btn-big" data-act="openRedeem" data-u="${uid}">${fsvg(ART.coin)}消化を記録</button>
+    <button class="btn-big tinted" data-act="openAdjust" data-u="${uid}">手動で調整</button></div>
+    <div class="section-foot">今の期間（${fmt(S.periodStart)}〜）：${p.count}ペナルティ${p.adjusted ? ` · 調整 ${p.adjusted > 0 ? '+' : ''}${jpy(p.adjusted)}P` : ''}${p.redeemed ? ` · 消化 ${jpy(p.redeemed)}P` : ''}</div></section>`;
+  // 消化と調整の記録（まとめて新しい順）
+  const logs = S.redeems.filter((r) => r.ownerUid === uid).map((r) => ({ kind: 'r', r }))
+    .concat(S.adjusts.filter((r) => r.ownerUid === uid).map((r) => ({ kind: 'a', r })))
+    .sort((a, b) => ms(b.r.createdAt) - ms(a.r.createdAt));
+  h += `<section class="section"><div class="section-head"><span class="strong">記録</span><span>押すと取り消せます</span></div>`;
+  if (!logs.length) {
+    h += `<div class="group"><div class="empty">${fsvg(ART.coin, 'art')}<span class="title">まだ記録はありません</span>取り決めたアクションをしたら「消化を記録」から入れます</div></div>`;
+  } else {
+    h += '<div class="group">' + logs.map(({ kind, r }) => {
+      const d = r.createdAt ? fmt(r.createdAt.toDate()) : '';
+      const by = r.enteredByUid && r.enteredByUid !== r.ownerUid ? ` · ${esc(familyName(r.enteredByUid))}が入力` : (kind === 'a' && r.enteredByUid ? ` · ${esc(familyName(r.enteredByUid))}が入力` : '');
+      if (kind === 'r') {
+        return `<button class="row tappable" data-act="logMenu" data-k="r" data-id="${r._id}">${tile('coin', 'coin')}<span class="row-label">${esc(r.note)}<span class="row-sub">消化 · ${d}${by}</span></span><span class="amt minus">−${jpy(r.points)}P</span></button>`;
+      }
+      const plus = r.points > 0;
+      return `<button class="row tappable" data-act="logMenu" data-k="a" data-id="${r._id}">${tile('adj', 'adj')}<span class="row-label">${esc(r.reason)}<span class="row-sub">手動調整 · ${d}${by}</span></span><span class="amt ${plus ? 'plus' : 'minus'}">${plus ? '+' : '−'}${jpy(Math.abs(r.points))}P</span></button>`;
+    }).join('') + '</div>';
+  }
+  h += '</section>';
+  return h + '</main>';
+}
+function proxyBand(uid) {
+  const c = colorOf(uid);
+  return `<div class="proxy" style="background:${c.tint};box-shadow:inset 0 0 0 1px ${c.a}66">${avatar(uid, 'sm')}<span><b>${esc(familyName(uid))}さんの代わりに入力します。</b>記録には「${esc(familyName(S.me.uid))}が入力」と残ります。</span></div>`;
+}
+
+/* --- 期間 --- */
+function renderPeriod() {
+  const days = Math.floor((Date.now() - S.periodStart.getTime()) / 86400000) + 1;
+  let h = navTitle('期間', 'みんなの取り組み期間');
+  h += `<main class="page"><section class="period-card"><div class="lbl">今の取り組み期間</div>
+    <div class="big"><b class="num">${days}</b><span>日目 · ${fmt(S.periodStart)}から</span></div></section>`;
+  h += '<section class="section"><div class="section-head"><span class="strong">今の期間のようす</span></div><div class="group">';
+  memberUids().forEach((u) => {
+    const p = CALC.period[u] || { count: 0, redeemed: 0, adjusted: 0 };
+    const t = CALC.all[u] || { balance: 0 };
+    const bits = [`${p.count}ペナルティ`];
+    if (p.adjusted) bits.push(`調整 ${p.adjusted > 0 ? '+' : ''}${jpy(p.adjusted)}P`);
+    if (p.redeemed) bits.push(`消化 ${jpy(p.redeemed)}P`);
+    h += `<div class="row">${avatar(u)}<span class="row-label">${esc(nameOf(u))}<span class="row-sub">${bits.join(' · ')}</span></span><span class="row-value">残高 ${jpy(t.balance)}P</span></div>`;
+  });
+  h += '</div></section>';
+  h += `<section class="section"><button class="btn-big tinted" data-act="openSettle">この期間を締める</button>
+    <div class="section-foot">締めても残高はリセットされず、次の期間にそのまま引き継がれます。締めた記録は後から変えられません。</div></section>`;
+  h += '<section class="section"><div class="section-head"><span class="strong">これまでの期間</span></div>';
+  if (S.settlements === null) {
+    h += '<div class="group"><div class="empty"><div class="spinner"></div>読み込み中…</div></div>';
+  } else if (!S.settlements.length) {
+    h += `<div class="group"><div class="empty">${fsvg(ART.cal, 'art')}<span class="title">まだ締めた期間はありません</span>区切りのいいところで「この期間を締める」を押します</div></div>`;
+  } else {
+    S.settlements.forEach((s) => {
+      const data = s.snapshot || s.totals || {};
+      const rows = Object.entries(data).map(([n, v]) => {
+        if (typeof v === 'number') { // ごく初期のデータ互換
+          return `<div class="row"><span class="row-label">${esc(n)}</span><span class="row-value">${jpy(v * POINT_PER_PENALTY)}P</span></div>`;
+        }
+        const bal = v.balanceAtClose !== undefined ? v.balanceAtClose : v.balance;
+        const bits = [];
+        if (v.periodCount !== undefined) bits.push(`${v.periodCount}ペナルティ`);
+        else if (v.count !== undefined) bits.push(`${v.count}ペナルティ`);
+        if (v.periodAdjusted) bits.push(`調整 ${v.periodAdjusted > 0 ? '+' : ''}${jpy(v.periodAdjusted)}P`);
+        if (v.periodRedeemed) bits.push(`消化 ${jpy(v.periodRedeemed)}P`);
+        else if (v.redeemed) bits.push(`消化 ${jpy(v.redeemed)}P`);
+        return `<div class="row"><span class="row-label">${esc(n)}<span class="row-sub">${bits.join(' · ')}</span></span><span class="row-value">${jpy(bal)}P</span></div>`;
+      }).join('');
+      const ps = s.periodStart ? fmt(s.periodStart.toDate()) : '', pe = s.periodEnd ? fmt(s.periodEnd.toDate()) : '';
+      h += `<div class="group" style="margin-bottom:12px"><div class="settle-head"><b>${ps} 〜 ${pe}</b><span>締めたときの残高</span></div><div class="group plain" style="border-radius:0">${rows}</div></div>`;
+    });
+  }
+  h += '</section>';
+  return h + '</main>';
+}
+
+/* --- タブバー --- */
+function tabbar() {
+  const tabs = [['home', 'ホーム', ICON.home()], ['all', 'みんな', ICON.people()], ['points', 'ポイント', ICON.coins()], ['period', '期間', ICON.cal()]];
+  const tw = currentWeekStart();
+  const lwk = shiftWeek(tw, -1); const pend = weekSummary(relevantHabits(S.me.uid, lwk).filter((g) => g.active !== false), lwk).p;
+  return '<nav class="tabbar" aria-label="ページ">' + tabs.map(([id, label, ic]) =>
+    `<button class="tab ${UI.tab === id ? 'on' : ''}" aria-current="${UI.tab === id ? 'page' : 'false'}" data-act="tab" data-t="${id}">${ic}<span>${label}</span>${id === 'home' && pend > 0 ? `<span class="badge" aria-label="先週の記録が${pend}件残っています">${pend}</span>` : ''}</button>`).join('') + '</nav>';
+}
+
+/* --- ログイン --- */
+function renderLogin() {
+  let h = `<main class="login"><div class="login-mark">${fsvg(ART.ledger)}</div><h1>Penalty Ledger</h1><p class="lead">仲間と続ける、目標とペナルティの記録帳</p>`;
+  h += '<div class="who" role="radiogroup" aria-label="名前を選ぶ">';
+  ACCOUNTS.forEach((a, i) => {
+    const c = MEMBER_COLORS[i % MEMBER_COLORS.length];
+    const on = UI.loginEmail === a.email;
+    h += `<button role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-act="loginPick" data-e="${esc(a.email)}"><span class="av lg" style="--a:${c.a};--b:${c.b}">${esc(a.name.split(/\s+/)[0].slice(0, 1))}</span>${esc(a.name)}</button>`;
+  });
+  h += `</div><label class="field-label" for="pw">パスワード</label>
+    <input class="field" type="password" id="pw" autocomplete="current-password" placeholder="パスワード" enterkeyhint="go">
+    <p class="form-err" id="loginErr" role="alert">${esc(UI.loginErr)}</p>
+    <button class="btn-big" data-act="login" ${UI.loginBusy ? 'disabled' : ''}>${UI.loginBusy ? 'ログイン中…' : 'ログイン'}</button>
+    <p class="foot">このアプリは目標とペナルティの記録だけを扱います。写真や日記は保存しません。${PREVIEW ? '<br>お試し版なので、パスワードは何を入れても入れます。' : ''}</p></main>`;
+  return h;
+}
+
+function render() {
+  const app = $('app');
+  document.body.classList.toggle('login', !S.me || !S.loaded);
+  let h = PREVIEW ? '<div class="preview-pill">お試し版：サンプルの4人と記録で動きます。変えた内容は保存されず、再読み込みで元に戻ります。</div>' : '';
+  if (!UI.authReady) {
+    h += '<div class="loading"><div class="spinner"></div></div>';
+  } else if (!S.me) {
+    h += renderLogin();
+  } else if (!S.loaded) {
+    h += S.loadError
+      ? `<div class="loading">記録を読み込めませんでした。<br>通信を確かめてください。<br><br><button class="btn-plain" data-act="retry">もう一度読み込む</button></div>`
+      : '<div class="loading"><div class="spinner"></div>読み込み中…</div>';
+  } else {
+    if (UI.tab === 'home') h += renderHome();
+    else if (UI.tab === 'all') h += renderAll();
+    else if (UI.tab === 'points') h += renderPoints();
+    else h += renderPeriod();
+    h += tabbar();
+  }
+  if (UI.updateReady) h += `<div class="update-bar" role="status"><span>新しいバージョンがあります</span><button data-act="applyUpdate">更新する</button></div>`;
+  app.innerHTML = h;
+  renderSheet();
+}
+
+/* ============================================================
+   シート
+============================================================ */
+function openSheet(s) { UI.sheet = s; renderSheet(); }
+function backOrClose() { const s = UI.sheet; if (s && s.back) { UI.sheet = s.back; renderSheet(); render(); } else closeSheet(); }
+function closeSheet() { UI.sheet = null; renderSheet(); render(); }
+function renderSheet() {
+  const root = $('sheet');
+  const s = UI.sheet;
+  document.body.classList.toggle('sheet-open', !!s);
+  if (!s || !S.me) { root.innerHTML = ''; root._sheet = null; return; }
+  const keepScroll = root.querySelector('.sheet-body');
+  const top = keepScroll && root.dataset.kind === s.type ? keepScroll.scrollTop : 0;
+  const keep = {};
+  if (root._sheet === s) root.querySelectorAll('input').forEach((i) => { if (i.id) keep[i.id] = i.value; });
+  root._sheet = s;
+  root.dataset.kind = s.type;
+  root.innerHTML = '<div class="sheet-backdrop" data-act="closeSheet"></div>' + (SHEETS[s.type](s) || '');
+  Object.keys(keep).forEach((id) => { const i = $(id); if (i) i.value = keep[id]; });
+  const body = root.querySelector('.sheet-body');
+  if (body && top) body.scrollTop = top;
+  const f = root.querySelector('[data-autofocus]');
+  if (f && !s.focused) { s.focused = true; setTimeout(() => f.focus(), 250); }
+}
+function sheetBar(title, left, right) {
+  return `<div class="sheet-bar"><div class="left">${left || '<button class="btn-plain" data-act="closeSheet">閉じる</button>'}</div><div class="sheet-title">${title}</div><div class="right">${right || ''}</div></div>`;
+}
+function actionSheet(head, buttons) {
+  return `<div class="as-wrap" role="dialog" aria-modal="true"><div class="as">${head ? `<div class="as-head">${head}</div>` : ''}${buttons}</div>
+    <div class="as as-cancel"><button data-act="closeSheet">キャンセル</button></div></div>`;
+}
+const SHEETS = {
+  // メンバーの記録（代わりに入力するときもここ）
+  member(s) {
+    const u = s.uid; const w = s.week;
+    let b = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(nameOf(u))}さんの記録">${sheetBar(`${avatar(u, 'sm')}${esc(familyName(u))}さんの記録`)}<div class="sheet-body">`;
+    if (!isMe(u)) b += proxyBand(u);
+    const sm = weekSummary(goalsOf(u, 'habit'), w);
+    b += `<div style="margin-top:14px">${weekSeg(w, 'memberWeek')}</div>`;
+    b += `<section class="section"><div class="section-head"><span class="strong">習慣目標</span><span class="num">${weekRangeLabel(w)} · ${sm.s}/${sm.n} 達成</span></div>${habitRows(u, w)}</section>`;
+    b += `<section class="section"><div class="section-head"><span class="strong">成果目標</span></div>${outcomeRows(u)}</section>`;
+    const hid = hiddenGoalsOf(u);
+    if (hid.length) {
+      b += `<section class="section"><div class="section-head"><span class="strong">一覧から外した目標</span></div><div class="group">` +
+        hid.map((g) => `<div class="row">${tile(g.type === 'habit' ? 'habit' : 'outcome', g.type === 'habit' ? 'target' : 'trophy')}<span class="row-label">${esc(g.title)}<span class="row-sub">${g.type === 'habit' ? '習慣' : '成果'}目標 · 記録とペナルティは残っています</span></span><button class="out-btn" data-act="restoreGoal" data-g="${g.id}">戻す</button></div>`).join('') + '</div></section>';
+    }
+    return b + '</div></div>';
+  },
+  settings() {
+    const u = S.me.uid;
+    const hid = S.goals.filter((g) => g.active === false);
+    let b = `<div class="sheet half" role="dialog" aria-modal="true" aria-label="設定">${sheetBar('設定', '', '<button class="btn-plain" data-act="closeSheet">完了</button>')}<div class="sheet-body">
+      <div class="sheet-lead">${avatar(u, 'xl')}<div class="h">${esc(nameOf(u))}</div><div class="p">${esc(S.me.email)}</div></div>
+      <section class="section"><div class="group plain"><button class="row-btn" data-act="refresh">最新の記録を読み込む</button></div></section>`;
+    if (hid.length) {
+      b += `<section class="section"><div class="section-head"><span class="strong">一覧から外した目標</span><span>記録とペナルティは残っています</span></div><div class="group">` +
+        hid.map((g) => `<div class="row">${avatar(g.ownerUid, 'md')}<span class="row-label">${esc(g.title)}<span class="row-sub">${esc(familyName(g.ownerUid))}さん · ${g.type === 'habit' ? '習慣' : '成果'}目標</span></span><button class="out-btn" data-act="restoreGoal" data-g="${g.id}">戻す</button></div>`).join('') + '</div></section>';
+    }
+    b += `<section class="section"><div class="group plain"><button class="row-btn danger center" data-act="askLogout">ログアウト</button></div>
+      <div class="section-foot" style="text-align:center">Penalty Ledger ${APP_VERSION}</div></section></div></div>`;
+    return b;
+  },
+  logout() {
+    return actionSheet('<b>ログアウトしますか？</b>次に使うときは、名前とパスワードをもう一度入れます', '<button class="danger" data-act="logout">ログアウト</button>');
+  },
+  weeks() {
+    const tw = currentWeekStart();
+    const n = UI.weeksCount || 12;
+    const habits = goalsOf(S.me.uid, 'habit');
+    let b = `<div class="sheet half" role="dialog" aria-modal="true" aria-label="週を選ぶ">${sheetBar('週を選ぶ')}<div class="sheet-body"><section class="section"><div class="group">`;
+    for (let i = 0; i < n; i++) {
+      const w = shiftWeek(tw, -i);
+      const sm = weekSummary(habits, w);
+      const st = !sm.n ? '目標なし' : (sm.p === sm.n ? '未記録' : `${sm.s}/${sm.n} 達成${sm.p ? ` · 残り${sm.p}件` : ''}`);
+      b += `<button class="row tappable" data-act="pickWeek" data-w="${w}"><span class="dot ${sm.n && sm.s === sm.n ? 'ok' : (sm.p > 0 && sm.p < sm.n ? 'wait' : '')}">${sm.n && sm.s === sm.n ? ICON.check() : ''}</span>
+        <span class="row-label">${weekName(w)}<span class="row-sub">${weekRangeLabel(w)}</span></span><span class="row-value">${st}</span>${w === UI.week ? `<span style="color:var(--accent)">${ICON.check()}</span>` : ''}</button>`;
+    }
+    b += '</div></section><section class="section"><div class="group plain"><button class="row-btn center" data-act="moreWeeks">もっと前の週を出す</button></div></section></div></div>';
+    return b;
+  },
+  goalForm(s) {
+    const editing = !!s.gid;
+    const g = editing ? S.goals.find((x) => x.id === s.gid) : null;
+    const type = editing ? g.type : s.goalType;
+    const title = editing ? '目標を編集' : (type === 'habit' ? '習慣目標を追加' : '成果目標を追加');
+    const u = editing ? g.ownerUid : s.uid;
+    let b = `<div class="sheet half" role="dialog" aria-modal="true" aria-label="${title}">${sheetBar(title, '<button class="btn-plain" data-act="closeSheet">キャンセル</button>', `<button class="btn-plain" data-act="saveGoal" style="font-weight:600">${editing ? '保存' : '追加'}</button>`)}<div class="sheet-body">`;
+    if (!isMe(u)) b += proxyBand(u);
+    b += `<div class="sheet-lead">${tile(type === 'habit' ? 'habit' : 'outcome', type === 'habit' ? 'target' : 'trophy', 'big')}
+      <div class="p">${type === 'habit' ? '週ごとに達成か未達かが決まります。未達のときは5,000P。' : '取り組み期間の終わりに判定します。未達のときは10,000P。'}</div></div>
+      <label class="field-label" for="goalTitle">目標の内容</label>
+      <input class="field" id="goalTitle" maxlength="60" value="${editing ? esc(g.title) : ''}" placeholder="${type === 'habit' ? '例：朝活を週3回' : '例：TOEIC 860点'}" data-autofocus enterkeyhint="done">`;
+    if (type === 'habit') {
+      if (s.mode === undefined) { s.mode = editing && perWeekOf(g) ? 'count' : 'week'; s.n = (editing && perWeekOf(g)) || guessPerWeek(editing ? g.title : '') || 3; }
+      b += `<label class="field-label">記録のしかた</label>
+        <div class="seg" id="modeSeg"><button class="${s.mode === 'count' ? 'on' : ''}" data-act="goalMode" data-m="count">やるたびに記録</button><button class="${s.mode === 'week' ? 'on' : ''}" data-act="goalMode" data-m="week">週にまとめて記録</button></div>
+        <div id="countBox" class="${s.mode === 'count' ? '' : 'hidden'}"><div class="stepper"><span>週に <span class="v" id="nVal">${s.n}</span> 回</span><span class="btns"><button data-act="goalN" data-d="-1" aria-label="1回減らす" ${s.n <= 1 ? 'disabled' : ''}>−</button><button data-act="goalN" data-d="1" aria-label="1回増やす" ${s.n >= 7 ? 'disabled' : ''}>＋</button></span></div>
+          <p class="mode-note">やった日を押して1回ずつ記録します。回数に届いたらその週は自動で達成。届かなかった週は、次の週に「未達で確定」を押します。</p></div>
+        <p class="mode-note ${s.mode === 'week' ? '' : 'hidden'}" id="weekNote">週の終わりに、達成か未達かを1回だけ記録します。</p>`;
+    }
+    b += `<p class="form-err" id="goalErr"></p>${editing ? '<div class="section-foot">内容や記録のしかたを変えても、これまでの記録はそのまま残ります。</div>' : ''}</div></div>`;
+    return b;
+  },
+  goalMenu(s) {
+    const g = S.goals.find((x) => x.id === s.gid); if (!g) return '';
+    return actionSheet(`<b>${esc(g.title)}</b>${esc(familyName(g.ownerUid))}さんの${g.type === 'habit' ? '習慣' : '成果'}目標`,
+      `<button data-act="editGoal" data-g="${g.id}">編集（名前・記録のしかた）</button>
+       <button data-act="hideGoal" data-g="${g.id}">一覧から外す（記録は残る）</button>
+       <button class="danger" data-act="askDeleteGoal" data-g="${g.id}">削除…</button>`);
+  },
+  deleteGoal(s) {
+    const g = S.goals.find((x) => x.id === s.gid); if (!g) return '';
+    let msg;
+    if (s.counting) msg = '記録の数を確かめています…';
+    else {
+      msg = s.recCount > 0 ? `この目標の記録 ${s.recCount}件も一緒に消えます。` : 'まだ記録はありません。';
+      if (s.failCount > 0) msg += `<br>未達で加わっていた ${jpy(s.failCount * POINT_PER_PENALTY)}P も減ります。`;
+      msg += '<br>この操作は取り消せません。記録を残したいときは「一覧から外す」を使います。';
+    }
+    return actionSheet(`<b>「${esc(g.title)}」を削除しますか？</b>${msg}`,
+      `<button class="danger" data-act="deleteGoal" data-g="${g.id}" ${s.counting ? 'disabled' : ''}>削除する</button>`);
+  },
+  outcome(s) {
+    const g = S.goals.find((x) => x.id === s.gid); if (!g) return '';
+    const r = OIDX[g.id];
+    const u = g.ownerUid;
+    let b = `<div class="sheet half" role="dialog" aria-modal="true" aria-label="成果目標の結果">${sheetBar('成果目標の結果', '<button class="btn-plain" data-act="closeSheet">キャンセル</button>')}<div class="sheet-body">`;
+    if (!isMe(u)) b += proxyBand(u);
+    b += `<div class="sheet-lead">${tile('outcome', 'trophy', 'big')}<div class="h">${esc(g.title)}</div><div class="p">${r ? `いまは「${r.result === 'success' ? '達成' : '未達'}」で記録されています。選び直すと訂正できます。` : '結果が出たら選びます。押したあと数秒は取り消せます。'}</div></div>
+      <div class="choice-big">
+        <button class="${r && r.result === 'success' ? 'on' : ''}" data-act="outcomeSet" data-g="${g.id}" data-r="success"><span class="dot ok">${ICON.check()}</span><span><b>達成した</b><span>ペナルティは加わりません</span></span></button>
+        <button class="${r && r.result === 'fail' ? 'on' : ''}" data-act="outcomeSet" data-g="${g.id}" data-r="fail"><span class="dot miss">${ICON.cross()}</span><span><b>未達だった</b><span>${jpy(OUTCOME_PENALTY * POINT_PER_PENALTY)}P が加わります</span></span></button>
+      </div></div></div>`;
+    return b;
+  },
+  redeem(s) {
+    const u = s.uid;
+    const t = CALC.all[u] || { balance: 0 };
+    let b = `<div class="sheet half" role="dialog" aria-modal="true" aria-label="消化を記録">${sheetBar('消化を記録', '<button class="btn-plain" data-act="closeSheet">キャンセル</button>', '<button class="btn-plain" data-act="saveRedeem" style="font-weight:600">記録</button>')}<div class="sheet-body">`;
+    if (!isMe(u)) b += proxyBand(u);
+    b += `<div class="sheet-lead">${tile('coin', 'coin', 'big')}<div class="p">取り決めたアクションをしたら、その分を残高から減らします。<br>いまの残高は <b class="num">${jpy(t.balance)}P</b> です。</div></div>
+      <label class="field-label" for="rdPts">消化するポイント</label>
+      <input class="field big-num" id="rdPts" type="number" inputmode="numeric" step="1000" min="1" placeholder="5,000">
+      <div class="quick">${[5000, 10000, 15000].map((v) => `<button data-act="fill" data-to="rdPts" data-v="${v}">${jpy(v)}</button>`).join('')}</div>
+      <label class="field-label" for="rdNote">何をして消化したか</label>
+      <input class="field" id="rdNote" maxlength="40" placeholder="例：飲み会の幹事を担当" enterkeyhint="done">
+      <p class="form-err" id="rdErr" role="alert"></p></div></div>`;
+    return b;
+  },
+  adjust(s) {
+    const u = s.uid;
+    let b = `<div class="sheet half" role="dialog" aria-modal="true" aria-label="手動で調整">${sheetBar('手動で調整', '<button class="btn-plain" data-act="closeSheet">キャンセル</button>', '<button class="btn-plain" data-act="saveAdjust" style="font-weight:600">記録</button>')}<div class="sheet-body">`;
+    if (!isMe(u)) b += proxyBand(u);
+    b += `<div class="sheet-lead">${tile('adj', 'adj', 'big')}<div class="p">アプリに入れていない過去の分などを、ポイントで直接足し引きします。</div></div>
+      <div class="seg" id="adjSeg" style="margin-top:16px"><button class="on" data-act="adjSign" data-s="1">増やす</button><button data-act="adjSign" data-s="-1">減らす</button></div>
+      <label class="field-label" for="adPts">ポイント</label>
+      <input class="field big-num" id="adPts" type="number" inputmode="numeric" step="1000" min="1" placeholder="15,000">
+      <div class="quick">${[5000, 10000, 15000].map((v) => `<button data-act="fill" data-to="adPts" data-v="${v}">${jpy(v)}</button>`).join('')}</div>
+      <label class="field-label" for="adReason">理由（必須）</label>
+      <input class="field" id="adReason" maxlength="60" placeholder="例：7月の朝活の未達3週分" enterkeyhint="done">
+      <p class="form-err" id="adErr" role="alert"></p></div></div>`;
+    return b;
+  },
+  logMenu(s) {
+    const list = s.k === 'r' ? S.redeems : S.adjusts;
+    const r = list.find((x) => x._id === s.id); if (!r) return '';
+    const head = s.k === 'r'
+      ? `<b>${esc(r.note)}</b>消化 ${jpy(r.points)}P · ${r.createdAt ? fmt(r.createdAt.toDate()) : ''}`
+      : `<b>${esc(r.reason)}</b>手動調整 ${r.points > 0 ? '+' : '−'}${jpy(Math.abs(r.points))}P · ${r.createdAt ? fmt(r.createdAt.toDate()) : ''}`;
+    return actionSheet(head, `<button class="danger" data-act="deleteLog" data-k="${s.k}" data-id="${r._id}">この記録を取り消す</button>`);
+  },
+  settle(s) {
+    const { all, period } = CALC;
+    let b = `<div class="sheet half" role="dialog" aria-modal="true" aria-label="期間を締める">${sheetBar('期間を締める', '<button class="btn-plain" data-act="closeSheet">キャンセル</button>')}<div class="sheet-body">
+      <div class="sheet-lead">${tile('cal', 'cal', 'big')}<div class="h">この期間を締めますか？</div><div class="p">${fmt(S.periodStart)} 〜 ${fmt(new Date())}<br>いまの残高を記録に残して、新しい期間を始めます。<b>残高はリセットされず、そのまま引き継がれます。</b>締めた記録は後から変えられません。</div></div>
+      <section class="section"><div class="group">`;
+    memberUids().forEach((u) => {
+      const p = period[u] || { count: 0, adjusted: 0, redeemed: 0 };
+      const t = all[u] || { balance: 0 };
+      b += `<div class="row">${avatar(u, 'md')}<span class="row-label">${esc(nameOf(u))}<span class="row-sub">今期 ${p.count}ペナルティ${p.adjusted ? ` · 調整 ${p.adjusted > 0 ? '+' : ''}${jpy(p.adjusted)}P` : ''}${p.redeemed ? ` · 消化 ${jpy(p.redeemed)}P` : ''}</span></span><span class="row-value">${jpy(t.balance)}P</span></div>`;
+    });
+    b += `</div></section><section class="section"><button class="btn-big danger" data-act="settle" ${s.busy ? 'disabled' : ''}>${s.busy ? '締めています…' : '締めて次の期間へ'}</button></section></div></div>`;
+    return b;
+  },
+};
+
+/* ============================================================
+   お知らせ（取り消すつき）と演出
+============================================================ */
+let toastTimer = null, toastUndo = null;
+function toast(text, opt) {
+  opt = opt || {};
+  clearTimeout(toastTimer);
+  toastUndo = opt.undo || null;
+  const cls = opt.kind === 'error' ? 'error' : (opt.kind === 'party' ? 'party' : '');
+  const ic = opt.kind === 'party' ? `<span class="t-ic">${FLAME}</span>` : (opt.kind === 'cheer' ? `<span class="t-ic" style="color:#FFD60A">${ICON.spark()}</span>` : '');
+  $('toast').innerHTML = `<div class="toast ${cls} ${toastUndo ? '' : 'plain'}" role="status">${ic}<span>${esc(text)}</span>${toastUndo ? '<button data-act="undo">取り消す</button>' : ''}</div>`;
+  say(text);
+  toastTimer = setTimeout(() => { $('toast').innerHTML = ''; toastUndo = null; }, opt.ms || (toastUndo ? 6000 : 2600));
+}
+function hideToast() { clearTimeout(toastTimer); $('toast').innerHTML = ''; toastUndo = null; }
+const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FX_COLORS = ['#FF9230', '#FFD60A', '#30D158', '#64D2FF', '#BF5AF2', '#FF6482'];
+function burstAt(x, y, n) {
+  if (reduced()) return;
+  const fx = $('fx');
+  for (let i = 0; i < (n || 14); i++) {
+    const d = document.createElement('i');
+    const a = (Math.PI * 2 * i) / (n || 14) + Math.random() * 0.4;
+    const r = 34 + Math.random() * 26;
+    d.className = 'burst';
+    d.style.cssText = `left:${x}px;top:${y}px;--c:${FX_COLORS[i % FX_COLORS.length]};--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px;--rot:${Math.random() * 360}deg`;
+    fx.appendChild(d);
+    setTimeout(() => d.remove(), 900);
+  }
+}
+function burstFrom(el) { if (!el) return; const b = el.getBoundingClientRect(); burstAt(b.left + b.width / 2, b.top + b.height / 2); }
+function confetti() {
+  if (reduced()) return;
+  const fx = $('fx'); const w = window.innerWidth;
+  for (let i = 0; i < 80; i++) {
+    const d = document.createElement('i');
+    d.className = 'conf';
+    d.style.cssText = `left:${Math.random() * w}px;--c:${FX_COLORS[i % FX_COLORS.length]};--dx:${(Math.random() - 0.5) * 160}px;--rot:${(Math.random() - 0.5) * 900}deg;--d:${1.6 + Math.random() * 1.4}s;animation-delay:${Math.random() * 0.35}s`;
+    fx.appendChild(d);
+    setTimeout(() => d.remove(), 3600);
+  }
+}
+function vibrate(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* 対応していない端末では何もしない */ } }
+function whoPrefix(uid) { return isMe(uid) ? '' : `${familyName(uid)}さんの`; }
+
+/* ============================================================
+   書き込み（前の版と同じ形で保存する。押したらすぐ反映し、数秒だけ取り消せる）
+============================================================ */
+function upsertLocal(list, id, data) {
+  const i = list.findIndex((x) => x._id === id);
+  const row = Object.assign({ _id: id }, data);
+  if (i >= 0) list[i] = row; else list.push(row);
+}
+function removeLocal(list, id) { const i = list.findIndex((x) => x._id === id); if (i >= 0) list.splice(i, 1); }
+async function guard(fn, failMsg) {
+  try { await fn(); return true; } catch (e) {
+    console.warn(e);
+    toast(failMsg || '保存できませんでした。通信を確かめて、もう一度お試しください。', { kind: 'error', ms: 4200 });
+    return false;
+  }
+}
+
+async function recordHabit(gid, week, result, btn) {
+  const g = S.goals.find((x) => x.id === gid); if (!g) return;
+  const uid = g.ownerUid;
+  const prev = habitRec(gid, week);
+  if (prev && prev.result === result) return; // 変更なし
+  const tw = currentWeekStart();
+  const before = weekSummary(goalsOf(uid, 'habit'), week);
+  // 前の記録があればその記録を書き換える（同じ週に二重に数えない）。なければ前の版と同じIDで作る
+  const docId = prev ? prev._id : `${uid}_${gid}_${week}`;
+  const now = B.TS.now();
+  const data = {
+    goalId: gid, ownerUid: uid, enteredByUid: S.me.uid, weekStart: week, result,
+    createdAt: prev && prev.createdAt ? prev.createdAt : now, updatedAt: now,
+  };
+  const prevCopy = prev ? Object.assign({}, prev) : null;
+  upsertLocal(S.habits, docId, data); reindex();
+  const after = weekSummary(goalsOf(uid, 'habit'), week);
+  if (result === 'success' && isMe(uid) && week === UI.week) UI.pop = 'home';
+  const rect = btn ? btn.getBoundingClientRect() : null;
+  render();
+  const ok = await guard(() => B.setDoc('habitRecords', docId, data));
+  if (!ok) { if (prevCopy) upsertLocal(S.habits, docId, prevCopy); else removeLocal(S.habits, docId); reindex(); render(); return; }
+  const undo = async () => {
+    const ok2 = await guard(async () => {
+      if (prevCopy) { await B.setDoc('habitRecords', prevCopy._id, clean(prevCopy)); upsertLocal(S.habits, prevCopy._id, clean(prevCopy)); }
+      else { await B.delDoc('habitRecords', docId); removeLocal(S.habits, docId); }
+    }, '取り消せませんでした。もう一度お試しください。');
+    if (ok2) { reindex(); render(); toast('取り消しました'); }
+  };
+  const who = whoPrefix(uid);
+  if (result === 'success') {
+    vibrate(12);
+    if (rect) burstAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const st = goalStreak(gid, week);
+    if (after.n > 0 && after.s === after.n && before.s !== before.n) {
+      confetti(); vibrate([20, 40, 20]);
+      toast(`${who}${week === tw ? '今週' : weekName(week)}の習慣をすべて達成！`, { kind: 'party', undo, ms: 6500 });
+    } else if ([2, 4, 8, 12, 16, 20, 26, 30, 40, 52].indexOf(st) >= 0) {
+      toast(`${who}「${g.title}」${st}週連続で達成`, { kind: 'party', undo });
+    } else {
+      toast(`${who}達成を記録しました`, { undo });
+    }
+  } else {
+    toast(`${who}未達を記録しました（+${jpy(HABIT_PENALTY * POINT_PER_PENALTY)}P）`, { undo });
+  }
+}
+
+async function toggleDay(gid, week, day, btn) {
+  const g = S.goals.find((x) => x.id === gid); if (!g) return;
+  const uid = g.ownerUid, n = perWeekOf(g); if (!n) return;
+  if (day > toKey(new Date())) return;
+  const cur = checksOf(g, week).slice();
+  const had = cur.indexOf(day) >= 0;
+  const next = had ? cur.filter((d) => d !== day) : cur.concat([day]).sort();
+  const before = weekSummary(goalsOf(uid, 'habit'), week);
+  const prev = habitRec(gid, week);
+  const prevCopy = prev ? Object.assign({}, prev) : null;
+  const docId = prev ? prev._id : `${uid}_${gid}_${week}`;
+  const now = B.TS.now();
+  // 回数に届いたら、その週の記録を「達成」にする（今までと同じ週ごとの記録。残高の計算は変わらない）
+  // 届かなくなったら、自動で付けた「達成」だけを外す（手で入れた記録は触らない）
+  let op = null;
+  if (next.length >= n && (!prev || prev.result !== 'success')) {
+    op = { set: { goalId: gid, ownerUid: uid, enteredByUid: S.me.uid, weekStart: week, result: 'success', byCount: true,
+      createdAt: prev && prev.createdAt ? prev.createdAt : now, updatedAt: now } };
+  } else if (next.length < n && prev && prev.result === 'success' && prev.byCount) {
+    op = { del: true };
+  }
+  const setLocalChecks = (arr) => { g.checks = Object.assign({}, g.checks || {}); if (arr.length) g.checks[week] = arr; else delete g.checks[week]; };
+  setLocalChecks(next);
+  if (op && op.set) upsertLocal(S.habits, docId, op.set);
+  if (op && op.del) removeLocal(S.habits, docId);
+  reindex();
+  const after = weekSummary(goalsOf(uid, 'habit'), week);
+  if (op && op.set && isMe(uid) && week === UI.week) UI.pop = 'home';
+  const rect = btn ? btn.getBoundingClientRect() : null;
+  render(); renderSheet();
+  const ok = await guard(async () => {
+    await B.setField('goals', gid, ['checks', week], next.length ? next : null);
+    if (op && op.set) await B.setDoc('habitRecords', docId, op.set);
+    if (op && op.del) await B.delDoc('habitRecords', docId);
+  });
+  if (!ok) { refresh(false); return; }
+  const undo = async () => {
+    const ok2 = await guard(async () => {
+      await B.setField('goals', gid, ['checks', week], cur.length ? cur : null);
+      if (op && prevCopy) await B.setDoc('habitRecords', prevCopy._id, clean(prevCopy));
+      else if (op && op.set) await B.delDoc('habitRecords', docId);
+    }, '取り消せませんでした。もう一度お試しください。');
+    if (!ok2) { refresh(false); return; }
+    setLocalChecks(cur);
+    if (op && prevCopy) upsertLocal(S.habits, prevCopy._id, clean(prevCopy));
+    else if (op && op.set) removeLocal(S.habits, docId);
+    reindex(); render(); renderSheet(); toast('取り消しました');
+  };
+  const who = whoPrefix(uid);
+  const dname = DOW[weekDays(week).indexOf(day)];
+  if (had) { toast(`${who}${dname}曜の記録を外しました（${next.length}/${n}回）`, { undo }); return; }
+  vibrate(10);
+  if (rect) burstAt(rect.left + rect.width / 2, rect.top + rect.height / 2, op && op.set ? 18 : 10);
+  if (op && op.set) {
+    if (after.n > 0 && after.s === after.n && before.s !== before.n) {
+      confetti(); vibrate([20, 40, 20]);
+      toast(`${who}${week === currentWeekStart() ? '今週' : weekName(week)}の習慣をすべて達成！`, { kind: 'party', undo, ms: 6500 });
+    } else {
+      toast(`${who}「${g.title}」${n}回達成！`, { kind: 'party', undo });
+    }
+  } else {
+    toast(`${who}${dname}曜を記録しました（${next.length}/${n}回${next.length < n ? ` · あと${n - next.length}回` : ''}）`, { undo });
+  }
+}
+
+async function recordOutcome(gid, result) {
+  const g = S.goals.find((x) => x.id === gid); if (!g) return;
+  const uid = g.ownerUid;
+  const prev = OIDX[gid];
+  if (prev && prev.result === result) return;
+  const now = B.TS.now();
+  const data = { goalId: gid, ownerUid: uid, enteredByUid: S.me.uid, result, createdAt: prev && prev.createdAt ? prev.createdAt : now, updatedAt: now };
+  // 既存の記録があれば書き換える（新しく増やさないので二重加算にならない）。1目標につき1件になるようIDを固定する
+  const docId = prev ? prev._id : `${uid}_${gid}`;
+  const prevCopy = prev ? Object.assign({}, prev) : null;
+  upsertLocal(S.outcomes, docId, data); reindex(); render();
+  const ok = await guard(() => B.setDoc('outcomeRecords', docId, data));
+  if (!ok) { if (prevCopy) upsertLocal(S.outcomes, docId, prevCopy); else removeLocal(S.outcomes, docId); reindex(); render(); return; }
+  const undo = async () => {
+    const ok2 = await guard(async () => {
+      if (prevCopy) { await B.setDoc('outcomeRecords', prevCopy._id, clean(prevCopy)); upsertLocal(S.outcomes, prevCopy._id, clean(prevCopy)); }
+      else { await B.delDoc('outcomeRecords', docId); removeLocal(S.outcomes, docId); }
+    }, '取り消せませんでした。もう一度お試しください。');
+    if (ok2) { reindex(); render(); toast('取り消しました'); }
+  };
+  const who = whoPrefix(uid);
+  if (result === 'success') { confetti(); vibrate([20, 40, 20]); toast(`${who}「${g.title}」達成！`, { kind: 'party', undo, ms: 6500 }); }
+  else toast(`${who}未達を記録しました（+${jpy(OUTCOME_PENALTY * POINT_PER_PENALTY)}P）`, { undo });
+}
+
+async function saveGoal() {
+  const s = UI.sheet; const inp = $('goalTitle'); if (!s || !inp) return;
+  const title = inp.value.trim();
+  if (!title) { $('goalErr').textContent = '目標の内容を入れてください'; return; }
+  if (s.gid) {
+    const g = S.goals.find((x) => x.id === s.gid);
+    const data = { title: title.slice(0, 60), editedByUid: S.me.uid, editedAt: B.TS.now() };
+    if (g.type === 'habit') data.perWeek = s.mode === 'count' ? s.n : null;
+    const ok = await guard(() => B.updateDoc('goals', s.gid, data));
+    if (!ok) return;
+    Object.assign(g, data); reindex();
+    backOrClose(); toast('目標を保存しました');
+  } else {
+    const data = { ownerUid: s.uid, type: s.goalType, title: title.slice(0, 60), active: true, enteredByUid: S.me.uid, createdAt: B.TS.now() };
+    if (s.goalType === 'habit' && s.mode === 'count') data.perWeek = s.n;
+    let id = null;
+    const ok = await guard(async () => { id = await B.addDoc('goals', data); });
+    if (!ok) return;
+    S.goals.push(Object.assign({ id, _id: id }, data));
+    reindex();
+    backOrClose();
+    toast(`${whoPrefix(s.uid)}${s.goalType === 'habit' ? '習慣' : '成果'}目標を追加しました`);
+  }
+}
+async function setGoalActive(gid, active, withUndo) {
+  const g = S.goals.find((x) => x.id === gid); if (!g) return;
+  const ok = await guard(() => B.updateDoc('goals', gid, { active }));
+  if (!ok) return;
+  g.active = active; reindex(); renderSheet(); render();
+  if (withUndo) toast(active ? '一覧に戻しました' : '一覧から外しました（記録は残っています）', { undo: active ? null : () => setGoalActive(gid, true, false) });
+  else toast(active ? '一覧に戻しました' : '一覧から外しました');
+}
+async function askDeleteGoal(gid) {
+  const back = UI.sheet && UI.sheet.back;
+  UI.sheet = { type: 'deleteGoal', gid, counting: true, back }; renderSheet();
+  try {
+    const [h, o] = await Promise.all([B.where('habitRecords', 'goalId', gid), B.where('outcomeRecords', 'goalId', gid)]);
+    if (!UI.sheet || UI.sheet.type !== 'deleteGoal') return;
+    UI.sheet.counting = false;
+    UI.sheet.recCount = h.length + o.length;
+    UI.sheet.failCount = h.filter((r) => r.result === 'fail').length * HABIT_PENALTY + o.filter((r) => r.result === 'fail').length * OUTCOME_PENALTY;
+    UI.sheet.refs = h.map((r) => ['habitRecords', r._id]).concat(o.map((r) => ['outcomeRecords', r._id]));
+    renderSheet();
+  } catch (e) { closeSheet(); toast('記録の数を確かめられませんでした。通信を確かめてください。', { kind: 'error' }); }
+}
+async function deleteGoal(gid) {
+  const s = UI.sheet; if (!s || s.counting) return;
+  const refs = (s.refs || []).concat([['goals', gid]]);
+  const ok = await guard(() => B.batchDelete(refs));
+  if (!ok) return;
+  S.goals = S.goals.filter((g) => g.id !== gid);
+  S.habits = S.habits.filter((r) => r.goalId !== gid);
+  S.outcomes = S.outcomes.filter((r) => r.goalId !== gid);
+  reindex();
+  backOrClose();
+  toast('目標を削除しました');
+}
+
+async function saveRedeem() {
+  const s = UI.sheet; if (!s) return;
+  const err = $('rdErr');
+  const pts = parseInt($('rdPts').value, 10);
+  const note = $('rdNote').value.trim();
+  if (!Number.isInteger(pts) || pts <= 0) { err.textContent = '消化するポイントを入れてください'; return; }
+  if (!note) { err.textContent = '何をして消化したかを入れてください'; return; }
+  const t = CALC.all[s.uid];
+  if (t && pts > t.balance) { err.textContent = `残高（${jpy(t.balance)}P）より多くは消化できません`; return; }
+  const data = { ownerUid: s.uid, enteredByUid: S.me.uid, points: pts, note: note.slice(0, 40), createdAt: B.TS.now() };
+  let id = null;
+  const ok = await guard(async () => { id = await B.addDoc('redemptions', data); });
+  if (!ok) return;
+  upsertLocal(S.redeems, id, data); reindex();
+  closeSheet();
+  const left = CALC.all[s.uid].balance;
+  if (left === 0) confetti();
+  const undo = async () => {
+    const ok2 = await guard(() => B.delDoc('redemptions', id), '取り消せませんでした。');
+    if (ok2) { removeLocal(S.redeems, id); reindex(); render(); toast('取り消しました'); }
+  };
+  toast(left === 0 ? `${whoPrefix(s.uid)}残高がゼロになりました！` : `${whoPrefix(s.uid)}${jpy(pts)}P 消化しました`, { kind: left === 0 ? 'party' : '', undo });
+}
+async function saveAdjust() {
+  const s = UI.sheet; if (!s) return;
+  const err = $('adErr');
+  const raw = parseInt($('adPts').value, 10);
+  const reason = $('adReason').value.trim();
+  if (!Number.isInteger(raw) || raw <= 0) { err.textContent = 'ポイントを入れてください'; return; }
+  if (!reason) { err.textContent = '調整の理由を入れてください'; return; }
+  const sign = s.sign || 1;
+  const data = { ownerUid: s.uid, enteredByUid: S.me.uid, points: raw * sign, reason: reason.slice(0, 60), createdAt: B.TS.now() };
+  let id = null;
+  const ok = await guard(async () => { id = await B.addDoc('adjustments', data); });
+  if (!ok) return;
+  upsertLocal(S.adjusts, id, data); reindex(); closeSheet();
+  const undo = async () => {
+    const ok2 = await guard(() => B.delDoc('adjustments', id), '取り消せませんでした。');
+    if (ok2) { removeLocal(S.adjusts, id); reindex(); render(); toast('取り消しました'); }
+  };
+  toast(`${whoPrefix(s.uid)}${jpy(raw)}P ${sign > 0 ? '増やしました' : '減らしました'}`, { undo });
+}
+async function deleteLog(k, id) {
+  const col = k === 'r' ? 'redemptions' : 'adjustments';
+  const list = k === 'r' ? S.redeems : S.adjusts;
+  const r = list.find((x) => x._id === id); if (!r) return;
+  const copy = clean(r);
+  const ok = await guard(() => B.delDoc(col, id), '取り消せませんでした。');
+  if (!ok) return;
+  removeLocal(list, id); reindex(); closeSheet();
+  // 取り消しを戻すときは、同じ内容（日付も同じ）で作り直す
+  const undo = async () => {
+    const ok2 = await guard(() => B.setDoc(col, id, copy), '元に戻せませんでした。');
+    if (ok2) { upsertLocal(list, id, copy); reindex(); render(); toast('元に戻しました'); }
+  };
+  toast('記録を取り消しました', { undo });
+}
+async function doSettle() {
+  const s = UI.sheet; if (!s || s.busy) return;
+  s.busy = true; renderSheet();
+  const ok = await guard(async () => {
+    await loadAll(); // 締める直前に最新の記録で計算する
+    const { all, period } = CALC;
+    const snapshot = {};
+    Object.entries(all).forEach(([uid, t]) => {
+      const p = period[uid] || { count: 0, earned: 0, adjusted: 0, redeemed: 0 };
+      snapshot[nameOf(uid)] = { periodCount: p.count, periodEarned: p.earned, periodAdjusted: p.adjusted, periodRedeemed: p.redeemed, balanceAtClose: t.balance };
+    });
+    const now = B.TS.now();
+    await B.addDoc('settlements', { periodStart: B.TS.fromDate(S.periodStart), periodEnd: now, snapshot, carriedOver: true, settledByUid: S.me.uid, createdAt: now });
+    await B.setDoc('settings', 'period', { startAt: now });
+    S.periodStart = now.toDate();
+    reindex();
+  }, '締められませんでした。通信を確かめて、もう一度お試しください。');
+  if (!ok) { s.busy = false; renderSheet(); return; }
+  closeSheet(); confetti();
+  toast('期間を締めました。新しい期間のスタート！', { kind: 'party' });
+  S.settlements = null; render();
+  loadSettlements().then(render).catch(() => {});
+}
+async function toggleCheer(uid, btn) {
+  const tw = currentWeekStart();
+  const on = cheersFor(uid, tw).indexOf(S.me.uid) < 0;
+  const d = S.memberData[uid] || (S.memberData[uid] = {});
+  const apply = (v) => {
+    d.cheers = d.cheers || {}; d.cheers[tw] = d.cheers[tw] || {};
+    if (v) d.cheers[tw][S.me.uid] = true; else delete d.cheers[tw][S.me.uid];
+  };
+  apply(on);
+  const rect = btn ? btn.getBoundingClientRect() : null;
+  render();
+  const ok = await guard(() => B.setCheer(uid, tw, S.me.uid, on), 'ナイスを送れませんでした。');
+  if (!ok) { apply(!on); render(); return; }
+  if (on) { vibrate(10); if (rect) burstAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 16); toast(`${familyName(uid)}さんにナイスを送りました`, { kind: 'cheer' }); }
+}
+
+/* ============================================================
+   ボタンの動き（画面の data-act から呼ぶ）
+============================================================ */
+const ACT = {
+  tab(d) {
+    if (UI.tab === d.t) { window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' }); return; }
+    if (UI.tab === 'points') UI.pointsUid = null; // ほかのタブへ移ったら、代わりに入力する相手は自分に戻す
+    UI.tab = d.t;
+    if (d.t === 'home') UI.week = currentWeekStart();
+    render(); window.scrollTo(0, 0);
+    if (d.t === 'period' && S.settlements === null) loadSettlements().then(render).catch(() => { S.settlements = []; render(); });
+    maybeRefresh(60000);
+  },
+  setWeek(d) { UI.week = d.w; render(); },
+  memberWeek(d) { if (UI.sheet) { UI.sheet.week = d.w; renderSheet(); } },
+  openWeeks() { UI.weeksCount = 12; openSheet({ type: 'weeks' }); },
+  moreWeeks() { UI.weeksCount = (UI.weeksCount || 12) + 12; renderSheet(); },
+  pickWeek(d) { UI.week = d.w; closeSheet(); window.scrollTo(0, 0); },
+  habit(d, el) { recordHabit(d.g, d.w, d.r, el); },
+  day(d, el) { toggleDay(d.g, d.w, d.d, el); },
+  goalMode(d) {
+    const s = UI.sheet; if (!s) return; s.mode = d.m; s.modeTouched = true;
+    document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.m === d.m));
+    $('countBox').classList.toggle('hidden', d.m !== 'count'); $('weekNote').classList.toggle('hidden', d.m !== 'week');
+  },
+  goalN(d) {
+    const s = UI.sheet; if (!s) return; s.n = Math.max(1, Math.min(7, s.n + Number(d.d)));
+    $('nVal').textContent = s.n;
+    document.querySelectorAll('[data-act="goalN"]').forEach((b) => { b.disabled = (b.dataset.d === '-1' && s.n <= 1) || (b.dataset.d === '1' && s.n >= 7); });
+  },
+  outcome(d) { const back = UI.sheet && UI.sheet.type === 'member' ? UI.sheet : null; openSheet({ type: 'outcome', gid: d.g, back }); },
+  outcomeSet(d) { backOrClose(); recordOutcome(d.g, d.r); },
+  addGoal(d) { const back = UI.sheet && UI.sheet.type === 'member' ? UI.sheet : null; openSheet({ type: 'goalForm', uid: d.u, goalType: d.t, back }); },
+  saveGoal() { saveGoal(); },
+  goalMenu(d) { const back = UI.sheet && UI.sheet.type === 'member' ? UI.sheet : null; openSheet({ type: 'goalMenu', gid: d.g, back }); },
+  editGoal(d) { const back = UI.sheet && UI.sheet.back; openSheet({ type: 'goalForm', gid: d.g, back }); },
+  hideGoal(d) { const back = UI.sheet && UI.sheet.back; UI.sheet = back || null; setGoalActive(d.g, false, true); },
+  restoreGoal(d) { setGoalActive(d.g, true, false); },
+  askDeleteGoal(d) { askDeleteGoal(d.g); },
+  deleteGoal(d) { deleteGoal(d.g); },
+  closeSheet() { backOrClose(); },
+  openMember(d) { openSheet({ type: 'member', uid: d.u, week: currentWeekStart() }); },
+  cheer(d, el) { toggleCheer(d.u, el); },
+  pointsMember(d) { UI.pointsUid = d.u === S.me.uid ? null : d.u; render(); },
+  openRedeem(d) { openSheet({ type: 'redeem', uid: d.u }); },
+  openAdjust(d) { openSheet({ type: 'adjust', uid: d.u, sign: 1 }); },
+  fill(d) { const el = $(d.to); if (el) el.value = d.v; },
+  adjSign(d) {
+    if (!UI.sheet) return; UI.sheet.sign = Number(d.s);
+    document.querySelectorAll('#adjSeg button').forEach((b) => b.classList.toggle('on', b.dataset.s === d.s));
+  },
+  saveRedeem() { saveRedeem(); },
+  saveAdjust() { saveAdjust(); },
+  logMenu(d) { openSheet({ type: 'logMenu', k: d.k, id: d.id }); },
+  deleteLog(d) { deleteLog(d.k, d.id); },
+  openSettle() { openSheet({ type: 'settle' }); },
+  settle() { doSettle(); },
+  openSettings() { openSheet({ type: 'settings' }); },
+  askLogout() { openSheet({ type: 'logout', back: { type: 'settings' } }); },
+  logout() { UI.sheet = null; renderSheet(); hideToast(); B.signOut(); },
+  refresh() { closeSheet(); refresh(true); },
+  undo() { const f = toastUndo; hideToast(); if (f) f(); },
+  retry() { S.loadError = false; render(); enter(); },
+  loginPick(d) {
+    UI.loginEmail = d.e; UI.loginErr = '';
+    document.querySelectorAll('.who button').forEach((b) => { const on = b.dataset.e === d.e; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    const e = $('loginErr'); if (e) e.textContent = '';
+    const pw = $('pw'); if (pw) pw.focus();
+  },
+  login() { doLogin(); },
+  applyUpdate() {
+    if (UPDATE_WORKER) UPDATE_WORKER.postMessage('skipWaiting');
+    setTimeout(() => location.reload(), 600);
+  },
+};
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const f = ACT[el.dataset.act];
+  if (f) { e.preventDefault(); f(el.dataset, el, e); }
+});
+document.addEventListener('input', (e) => {
+  const s = UI.sheet;
+  if (!s || s.type !== 'goalForm' || s.gid || s.goalType !== 'habit' || s.modeTouched || !e.target || e.target.id !== 'goalTitle') return;
+  const n = guessPerWeek(e.target.value);
+  const m = n >= 2 ? 'count' : 'week';
+  if (n >= 2) { s.n = n; const v = $('nVal'); if (v) v.textContent = n; }
+  if (m !== s.mode) { ACT.goalMode({ m }); s.modeTouched = false; }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && UI.sheet) { ACT.closeSheet(); return; }
+  if (e.key !== 'Enter' || !e.target || e.target.tagName !== 'INPUT') return;
+  const id = e.target.id;
+  if (id === 'pw') doLogin();
+  else if (id === 'goalTitle') saveGoal();
+  else if (id === 'rdNote' || id === 'rdPts') saveRedeem();
+  else if (id === 'adReason' || id === 'adPts') saveAdjust();
+});
+
+/* ============================================================
+   ログインと読み込み
+============================================================ */
+async function doLogin() {
+  if (UI.loginBusy) return;
+  const pw = $('pw') ? $('pw').value : '';
+  if (!UI.loginEmail) { UI.loginErr = '名前を選んでください'; $('loginErr').textContent = UI.loginErr; return; }
+  if (!pw) { UI.loginErr = 'パスワードを入れてください'; $('loginErr').textContent = UI.loginErr; return; }
+  UI.loginBusy = true; UI.loginErr = ''; render();
+  try {
+    await B.signIn(UI.loginEmail, pw);
+    try { localStorage.setItem(PREF_KEY, UI.loginEmail); } catch (e) { /* 保存できなくても続ける */ }
+  } catch (e) {
+    UI.loginErr = 'ログインできません。名前とパスワードを確かめてください。';
+  }
+  UI.loginBusy = false;
+  if (!S.me) render();
+}
+async function enter() {
+  try {
+    try { await B.setDoc('members', S.me.uid, { name: S.me.name }, true); } catch (e) { console.warn('member doc', e); }
+    await loadAll();
+  } catch (e) {
+    console.warn(e); S.loadError = true;
+  }
+  render();
+}
+let refreshing = false;
+async function refresh(showToast) {
+  if (refreshing || !S.me) return;
+  refreshing = true;
+  try {
+    await loadAll();
+    if (UI.tab === 'period') { try { await loadSettlements(); } catch (e) { /* 前の表示のまま */ } }
+    if (!UI.sheet || ['member', 'settings', 'weeks'].indexOf(UI.sheet.type) >= 0) render();
+    if (showToast) toast('最新の記録にしました');
+  } catch (e) {
+    if (showToast) toast('読み込めませんでした。通信を確かめてください。', { kind: 'error' });
+  }
+  refreshing = false;
+}
+function maybeRefresh(age) { if (S.loaded && Date.now() - S.loadedAt > age && !toastUndo) refresh(false); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeRefresh(20000); });
+
+B.onAuth((user) => {
+  UI.authReady = true;
+  if (user) {
+    const acc = ACCOUNTS.find((a) => a.email === user.email);
+    S.me = { uid: user.uid, email: user.email, name: acc ? acc.name : user.email };
+    S.loaded = false; S.settlements = null;
+    UI.tab = 'home'; UI.week = currentWeekStart(); UI.pointsUid = null; UI.sheet = null;
+    render();
+    enter();
+  } else {
+    S.me = null; S.loaded = false;
+    render();
+  }
+});
+
+/* ============================================================
+   更新のお知らせ（Service Worker）
+============================================================ */
+let UPDATE_WORKER = null;
+function registerSW() {
+  if (PREVIEW || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const watch = (w) => {
+      w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) { UPDATE_WORKER = w; UI.updateReady = true; render(); }
+      });
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) { UPDATE_WORKER = reg.waiting; UI.updateReady = true; render(); }
+    reg.addEventListener('updatefound', () => { if (reg.installing) watch(reg.installing); });
+  }).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && UI.updateReady) { reloaded = true; location.reload(); } });
+}
+registerSW();
+render();
+</script>
+</body>
+</html>
